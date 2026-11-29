@@ -262,7 +262,7 @@ class RecommendedCollectionScreen extends ConsumerWidget {
           : CustomScrollView(
               slivers: [
                 const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                ProductGridSliver(items: items),
+                ProductGridSliver(items: items, swipeImages: true),
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: 24 + MediaQuery.paddingOf(context).bottom,

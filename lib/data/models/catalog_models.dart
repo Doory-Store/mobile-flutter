@@ -21,6 +21,7 @@ class ProductCardModel {
     this.badgeLabels = const [],
     this.viewers,
     this.favoritesCount,
+    this.galleryUrls = const [],
     this.sample = false,
   });
 
@@ -28,6 +29,13 @@ class ProductCardModel {
   final String slug;
   final String name;
   final String? photoUrl;
+
+  /// Every photo of the product, when known. Card payloads carry only
+  /// `photo`; the list is filled from the detail's `photos` (product page
+  /// heart, history, Favorites rows).
+  // BACKEND: MISSING `photos[]` on card payloads (GET /products, /home,
+  // /stores/{slug}, /favorites); only GET /products/{id} returns `photos`.
+  final List<String> galleryUrls;
   final String? storeName;
   final String? storeSlug;
   final bool available;
@@ -58,6 +66,13 @@ class ProductCardModel {
   final bool sample;
 
   String get ref => slug.isEmpty ? '$id' : slug;
+
+  /// Photos for an in-card gallery: the full list, else the card photo.
+  List<String> get imageUrls {
+    if (galleryUrls.isNotEmpty) return galleryUrls;
+    final photo = photoUrl;
+    return photo == null ? const [] : [photo];
+  }
 
   /// The bold lead-in on the card: brand first, store as a fallback.
   String? get sellerLabel => brandName ?? storeName;
@@ -159,6 +174,7 @@ class ProductDetailModel {
       averageRating: averageRating,
       reviewsCount: reviewsCount,
       viewers: viewers,
+      galleryUrls: photoUrls,
       sample: sample,
     );
   }

@@ -24,6 +24,12 @@ abstract final class CardStrings {
   /// Listing-card sample (BACKEND: MISSING). Formats as «1.2 ألف».
   static const sampleListingFavoritesCount = 1247;
 
+  /// Purchase-count sample (BACKEND: MISSING), shown in red.
+  static const samplePurchasedCount = 20;
+
+  /// «اشترى 20 شخصاً هذا المنتج».
+  static String purchasedBy(int count) => 'اشترى $count شخصاً هذا المنتج';
+
   /// «25 شخصاً أضافوه إلى المفضلة».
   static String favoritedBy(int count) => '$count شخصاً أضافوه إلى المفضلة';
 }

@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/catalog_strings.dart';
@@ -9,17 +10,24 @@ import '../../core/widgets/chrome.dart';
 import '../../core/widgets/product_card.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/product_query.dart';
+import 'cached_gallery.dart';
 import 'listing_state.dart';
 
 class ProductGridSliver extends StatelessWidget {
   const ProductGridSliver({
     required this.items,
     this.showFavorites = false,
+    this.showPurchasedBy = false,
+    this.swipeImages = false,
     super.key,
   });
 
   final List<ProductCardModel> items;
   final bool showFavorites;
+  final bool showPurchasedBy;
+
+  /// In-card photo swiping (large grid cards).
+  final bool swipeImages;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +44,7 @@ class ProductGridSliver extends StatelessWidget {
           tileWidth,
           scale,
           showFavorites: showFavorites,
+          showPurchasedBy: showPurchasedBy,
         );
         return SliverPadding(
           padding: const EdgeInsetsDirectional.fromSTEB(gap, 0, gap, 24),
@@ -46,13 +55,26 @@ class ProductGridSliver extends StatelessWidget {
               mainAxisSpacing: gap,
               crossAxisSpacing: gap,
             ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => ProductCard(
-                product: items[index],
-                showFavorites: showFavorites,
-              ),
-              childCount: items.length,
-            ),
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final item = items[index];
+              if (!swipeImages) {
+                return ProductCard(
+                  product: item,
+                  showFavorites: showFavorites,
+                  showPurchasedBy: showPurchasedBy,
+                );
+              }
+              // Swipes with photos already on the device; no new request.
+              return Consumer(
+                builder: (context, ref, _) => ProductCard(
+                  product: item,
+                  showFavorites: showFavorites,
+                  showPurchasedBy: showPurchasedBy,
+                  swipeImages: true,
+                  cachedGallery: ref.watch(cachedGalleryProvider(item.id)),
+                ),
+              );
+            }, childCount: items.length),
           ),
         );
       },
@@ -136,7 +158,13 @@ const catalogSortRows = <CatalogSortRow>[
   ),
 ];
 
-Future<ProductSort?> showSortSheet(BuildContext context, ProductSort current) {
+/// The sort sheet. [rows] defaults to the listing's Trendyol rows; a page
+/// with fewer supported sorts (Favorites) passes its own.
+Future<ProductSort?> showSortSheet(
+  BuildContext context,
+  ProductSort current, {
+  List<CatalogSortRow> rows = catalogSortRows,
+}) {
   return showModalBottomSheet<ProductSort>(
     context: context,
     useRootNavigator: true,
@@ -186,8 +214,7 @@ Future<ProductSort?> showSortSheet(BuildContext context, ProductSort current) {
               ),
             ),
             const Divider(height: 1, thickness: 1, color: DooryColors.border),
-            for (final row in catalogSortRows)
-              _SortOptionTile(row: row, current: current),
+            for (final row in rows) _SortOptionTile(row: row, current: current),
           ],
         ),
       );
@@ -283,24 +310,31 @@ class PriceFilterResult {
   final bool cleared;
 }
 
+/// [minHint] / [maxHint] prefill the field hints (for example the lowest
+/// and highest saved price); null keeps the plain fields.
 Future<PriceFilterResult?> showPriceSheet(
   BuildContext context, {
   int? min,
   int? max,
+  int? minHint,
+  int? maxHint,
 }) {
   return showModalBottomSheet<PriceFilterResult>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => _PriceSheet(min: min, max: max),
+    builder: (context) =>
+        _PriceSheet(min: min, max: max, minHint: minHint, maxHint: maxHint),
   );
 }
 
 class _PriceSheet extends StatefulWidget {
-  const _PriceSheet({this.min, this.max});
+  const _PriceSheet({this.min, this.max, this.minHint, this.maxHint});
 
   final int? min;
   final int? max;
+  final int? minHint;
+  final int? maxHint;
 
   @override
   State<_PriceSheet> createState() => _PriceSheetState();
@@ -357,13 +391,19 @@ class _PriceSheetState extends State<_PriceSheet> {
           TextField(
             controller: _min,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: DooryStrings.minPrice),
+            decoration: InputDecoration(
+              labelText: DooryStrings.minPrice,
+              hintText: widget.minHint?.toString(),
+            ),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _max,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: DooryStrings.maxPrice),
+            decoration: InputDecoration(
+              labelText: DooryStrings.maxPrice,
+              hintText: widget.maxHint?.toString(),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
@@ -398,6 +438,7 @@ class DooryFilterChip extends StatelessWidget {
     this.trailing,
     this.active = false,
     this.badge,
+    this.large = false,
     super.key,
   });
 
@@ -408,7 +449,13 @@ class DooryFilterChip extends StatelessWidget {
   final bool active;
   final int? badge;
 
+  /// The Favorites filter-bar size: 36 dp tall, 14 sp w600, a 20 dp orange
+  /// chevron, primary text when active, label capped at 160 dp. Off keeps
+  /// the listing chip exactly as it was.
+  final bool large;
+
   static const height = 30.0;
+  static const largeHeight = 36.0;
   static const borderWidth = 1.0;
   static const horizontalPadding = 10.0;
 
@@ -419,7 +466,7 @@ class DooryFilterChip extends StatelessWidget {
     // Height is on the outer box so a horizontal ListView cannot stretch
     // the Material (and its StadiumBorder) to the bar's full height.
     final chip = SizedBox(
-      height: height,
+      height: large ? largeHeight : height,
       child: Material(
         color: fill,
         shape: StadiumBorder(
@@ -429,27 +476,37 @@ class DooryFilterChip extends StatelessWidget {
           onTap: onTap,
           customBorder: const StadiumBorder(),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: horizontalPadding,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 16, color: DooryColors.primary),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  label,
-                  style: DooryTypography.labelStrong(context)
-                      .copyWith(fontSize: 12, color: DooryColors.textPrimary),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 2),
-                  Icon(trailing, size: 12, color: DooryColors.textPrimary),
-                ],
-              ],
-            ),
+            padding: large
+                ? const EdgeInsetsDirectional.only(start: 12, end: 8)
+                : const EdgeInsetsDirectional.symmetric(
+                    horizontal: horizontalPadding,
+                  ),
+            child: large
+                ? _largeContent(context)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 16, color: DooryColors.primary),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        label,
+                        style: DooryTypography.labelStrong(context).copyWith(
+                          fontSize: 12,
+                          color: DooryColors.textPrimary,
+                        ),
+                      ),
+                      if (trailing != null) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          trailing,
+                          size: 12,
+                          color: DooryColors.textPrimary,
+                        ),
+                      ],
+                    ],
+                  ),
           ),
         ),
       ),
@@ -482,6 +539,38 @@ class DooryFilterChip extends StatelessWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _largeContent(BuildContext context) {
+    final color = active ? DooryColors.primary : DooryColors.textPrimary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 18, color: DooryColors.primary),
+          const SizedBox(width: 4),
+        ],
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 160),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: DooryTypography.family,
+              fontSize: 14,
+              height: 20 / 14,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: 2),
+          Icon(trailing, size: 20, color: DooryColors.primary),
+        ],
       ],
     );
   }

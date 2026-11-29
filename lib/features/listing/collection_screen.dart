@@ -60,7 +60,7 @@ class CollectionScreen extends ConsumerWidget {
       body: CustomScrollView(
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 12)),
-          ProductGridSliver(items: items),
+          ProductGridSliver(items: items, swipeImages: true),
           SliverToBoxAdapter(
             child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
           ),

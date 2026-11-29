@@ -46,6 +46,9 @@ class HistoryEntry {
         slug: product.slug,
         name: product.name,
         photoUrl: product.photoUrls.isEmpty ? null : product.photoUrls.first,
+        galleryUrls: product.photoUrls.length > 1
+            ? product.photoUrls
+            : const [],
         storeName: product.storeName,
         storeSlug: product.storeSlug,
         available: product.available,
@@ -193,6 +196,8 @@ Map<String, dynamic> historyCardToJson(ProductCardModel card) => {
   'slug': card.slug,
   'name': card.name,
   'photo': card.photoUrl,
+  // Kept for the large cards' in-card gallery (BACKEND: MISSING on cards).
+  if (card.galleryUrls.length > 1) 'photos': card.galleryUrls,
   'store_name': card.storeName,
   'store_slug': card.storeSlug,
   'available': card.available,
@@ -217,6 +222,11 @@ ProductCardModel? historyCardFromJson(Map<String, dynamic> json) {
     slug: json['slug'] is String ? json['slug'] as String : '',
     name: name,
     photoUrl: json['photo'] as String?,
+    galleryUrls: [
+      if (json['photos'] case final List<dynamic> photos)
+        for (final photo in photos)
+          if (photo is String && photo.isNotEmpty) photo,
+    ],
     storeName: json['store_name'] as String?,
     storeSlug: json['store_slug'] as String?,
     available: json['available'] as bool? ?? true,

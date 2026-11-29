@@ -11,6 +11,7 @@ import '../routing/nav.dart';
 import '../theme/doory_colors.dart';
 import '../theme/doory_tokens.dart';
 import '../theme/doory_typography.dart';
+import 'card_image_carousel.dart';
 import 'chrome.dart';
 
 /// Fixed proportions of [ProductCard], measured from the Trendyol captures
@@ -40,13 +41,23 @@ abstract final class ProductCardMetrics {
   /// 16 (6 top + 4 bottom + three 2 gaps); the rows scale with the text:
   /// title 2×16 + rating 14 + tag 14 + price 18 = 78.
   /// That is 94 at 1× text scale. The categories listing adds a 14 dp
-  /// favorites row and one 2 dp gap (110 at 1×).
+  /// favorites row and one 2 dp gap (110 at 1×); the Favorites page's
+  /// «مقترحات لك» adds a 14 dp purchased-by row and one 2 dp gap.
   static double textBlockHeight(
     double textScale, {
     bool showFavorites = false,
+    bool showPurchasedBy = false,
   }) {
-    final gaps = showFavorites ? 18.0 : 16.0;
-    final rows = showFavorites ? 92.0 : 78.0;
+    var gaps = 16.0;
+    var rows = 78.0;
+    if (showFavorites) {
+      gaps += 2;
+      rows += 14;
+    }
+    if (showPurchasedBy) {
+      gaps += 2;
+      rows += 14;
+    }
     return gaps + rows * textScale;
   }
 
@@ -79,16 +90,22 @@ abstract final class ProductCardMetrics {
     double width,
     double textScale, {
     bool showFavorites = false,
+    bool showPurchasedBy = false,
   }) =>
       width / imageAspect +
-      textBlockHeight(textScale, showFavorites: showFavorites);
+      textBlockHeight(
+        textScale,
+        showFavorites: showFavorites,
+        showPurchasedBy: showPurchasedBy,
+      );
 }
 
 /// One 14 dp line of the text block, scaled with the text.
 double _row(BuildContext context) => 14 * ProductCardMetrics.scaleOf(context);
 
 /// Trendyol-style product card. Information order follows Doory's web card:
-/// image → seller + title → (listing: favorites count) → rating → net-discount tag → price.
+/// image → seller + title → (Favorites: purchased-by) → (listing: favorites
+/// count) → rating → net-discount tag → price.
 ///
 /// Pieces the server does not send yet are drawn in
 /// [DooryColors.backendMissing] so they stand out in review
@@ -98,14 +115,28 @@ class ProductCard extends ConsumerWidget {
     required this.product,
     this.width,
     this.showFavorites = false,
+    this.showPurchasedBy = false,
+    this.swipeImages = false,
+    this.cachedGallery,
     super.key,
   });
 
   final ProductCardModel product;
   final double? width;
 
+  /// Photos already on the device for this product (favorites, history or
+  /// a loaded detail); used by [swipeImages] when it has more than one.
+  final List<String>? cachedGallery;
+
+  /// Large grid cards only: swipe through [ProductCardModel.imageUrls]
+  /// inside the card (dots; a tap opens the product). Off for shelves.
+  final bool swipeImages;
+
   /// Categories listing only: a favorites count under the title.
   final bool showFavorites;
+
+  /// Favorites «مقترحات لك» only: «اشترى 20 شخصاً هذا المنتج» under the title.
+  final bool showPurchasedBy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -125,7 +156,12 @@ class ProductCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ImageWell(product: product, saved: saved),
+          _ImageWell(
+            product: product,
+            saved: saved,
+            swipe: swipeImages,
+            gallery: cachedGallery,
+          ),
           Expanded(
             child: Semantics(
               button: true,
@@ -140,6 +176,7 @@ class ProductCard extends ConsumerWidget {
                       child: _Details(
                         product: product,
                         showFavorites: showFavorites,
+                        showPurchasedBy: showPurchasedBy,
                       ),
                     ),
                   ),
@@ -184,10 +221,17 @@ TextStyle _title(BuildContext context, {bool bold = false}) =>
         .copyWith(fontSize: 12, height: 16 / 12);
 
 class _ImageWell extends StatelessWidget {
-  const _ImageWell({required this.product, required this.saved});
+  const _ImageWell({
+    required this.product,
+    required this.saved,
+    this.swipe = false,
+    this.gallery,
+  });
 
   final ProductCardModel product;
   final bool saved;
+  final bool swipe;
+  final List<String>? gallery;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +242,19 @@ class _ImageWell extends StatelessWidget {
           child: ColoredBox(
             color: Theme.of(context).colorScheme.surface,
             // BACKEND: AVAILABLE `photo` (card.webp) on every card payload.
-            child: _Photo(url: product.photoUrl, name: product.name),
+            // BACKEND: MISSING `photos[]` on card payloads — the gallery
+            // swipes only when the card came from a product detail.
+            child: swipe
+                ? CardImageCarousel(
+                    urls: (gallery?.length ?? 0) > 1
+                        ? gallery!
+                        : product.imageUrls,
+                    onTap: () =>
+                        pushProduct(context, product.ref, card: product),
+                    imageBuilder: (context, url) =>
+                        _Photo(url: url, name: product.name),
+                  )
+                : _Photo(url: product.photoUrl, name: product.name),
           ),
         ),
         PositionedDirectional(
@@ -221,10 +277,15 @@ class _ImageWell extends StatelessWidget {
 }
 
 class _Details extends StatelessWidget {
-  const _Details({required this.product, this.showFavorites = false});
+  const _Details({
+    required this.product,
+    this.showFavorites = false,
+    this.showPurchasedBy = false,
+  });
 
   final ProductCardModel product;
   final bool showFavorites;
+  final bool showPurchasedBy;
 
   @override
   Widget build(BuildContext context) {
@@ -234,6 +295,10 @@ class _Details extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TitleLine(product: product),
+        if (showPurchasedBy) ...[
+          const SizedBox(height: 2),
+          const _PurchasedByLine(),
+        ],
         if (showFavorites) ...[
           const SizedBox(height: 2),
           _FavoritesCountLine(product: product),
@@ -445,6 +510,41 @@ class _FavoritesCountLine extends StatelessWidget {
                 context,
                 color: color,
               ).copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «اشترى 20 شخصاً هذا المنتج» — sample purchase count, in red.
+class _PurchasedByLine extends StatelessWidget {
+  const _PurchasedByLine();
+
+  static const lineKey = ValueKey<String>('card-purchased-by');
+
+  @override
+  Widget build(BuildContext context) {
+    // BACKEND: MISSING per-product purchase count (`purchases_count` /
+    // `sold_count`) on GET /products, /home, /search. Sample 20, in red.
+    return SizedBox(
+      key: lineKey,
+      height: _row(context),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.shopping_bag_outlined,
+            size: 12,
+            color: DooryColors.backendMissing,
+          ),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              CardStrings.purchasedBy(CardStrings.samplePurchasedCount),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _meta(context, color: DooryColors.backendMissing),
             ),
           ),
         ],

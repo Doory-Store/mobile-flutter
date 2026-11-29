@@ -167,7 +167,11 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
             ),
           ),
         ),
-      ProductGridSliver(items: state.items, showFavorites: true),
+      ProductGridSliver(
+        items: state.items,
+        showFavorites: true,
+        swipeImages: true,
+      ),
       if (state.loadingMore)
         const SliverToBoxAdapter(
           child: Padding(

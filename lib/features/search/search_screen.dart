@@ -989,7 +989,7 @@ class _Results extends ConsumerWidget {
         ? home.data.featured
         : home.data.latest;
     if (items.isEmpty) return const [];
-    return [ProductGridSliver(items: items)];
+    return [ProductGridSliver(items: items, swipeImages: true)];
   }
 
   List<Widget> _content(
@@ -1039,7 +1039,7 @@ class _Results extends ConsumerWidget {
     }
     return [
       header,
-      ProductGridSliver(items: state.items),
+      ProductGridSliver(items: state.items, swipeImages: true),
       if (state.loadingMore)
         const SliverToBoxAdapter(
           child: Padding(

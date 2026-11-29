@@ -468,6 +468,126 @@ void main() {
       );
     }
   }
+
+  group('in-card gallery', () {
+    const gallery = ProductCardModel(
+      id: 7,
+      slug: '7-gallery',
+      name: 'منتج بثلاث صور',
+      photoUrl: 'https://example.test/a.webp',
+      galleryUrls: [
+        'https://example.test/a.webp',
+        'https://example.test/b.webp',
+        'https://example.test/c.webp',
+      ],
+      priceSyp: 6000,
+    );
+
+    Widget grid(ProductCardModel product, {bool swipe = true}) =>
+        CustomScrollView(
+          slivers: [
+            ProductGridSliver(items: [product], swipeImages: swipe),
+            const SliverToBoxAdapter(child: SizedBox(height: 1200)),
+          ],
+        );
+
+    testWidgets('swipes sideways with dots; vertical drags scroll the list', (
+      tester,
+    ) async {
+      await _pump(tester, grid(gallery));
+      expect(find.byKey(const ValueKey('card-gallery')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('card-gallery-active-0')),
+        findsOneWidget,
+      );
+
+      // RTL: the next photo sits to the left, so the finger moves right.
+      await tester.drag(
+        find.byKey(const ValueKey('card-gallery')),
+        const Offset(300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('card-gallery-active-1')),
+        findsOneWidget,
+      );
+
+      final before = tester.getTopLeft(find.byType(ProductCard)).dy;
+      await tester.drag(
+        find.byKey(const ValueKey('card-gallery')),
+        const Offset(0, -150),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byType(ProductCard)).dy, lessThan(before));
+      expect(
+        find.byKey(const ValueKey('card-gallery-active-1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('off by default and static with one photo', (tester) async {
+      await _pump(tester, grid(gallery, swipe: false));
+      expect(find.byKey(const ValueKey('card-gallery')), findsNothing);
+
+      await _pump(tester, grid(_full));
+      expect(find.byKey(const ValueKey('card-gallery')), findsNothing);
+    });
+
+    testWidgets('shelf cards never swipe', (tester) async {
+      await _pump(
+        tester,
+        const SingleChildScrollView(
+          child: ProductShelf(title: 'رف', products: [gallery]),
+        ),
+      );
+      expect(find.byType(ProductCard), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-gallery')), findsNothing);
+    });
+
+    test('detail → card keeps every photo', () {
+      const detail = ProductDetailModel(
+        id: 7,
+        slug: '7',
+        name: 'x',
+        photoUrls: ['a', 'b'],
+      );
+      expect(detail.toCard().imageUrls, ['a', 'b']);
+      expect(
+        const ProductCardModel(id: 1, slug: '1', name: 'y').imageUrls,
+        isEmpty,
+      );
+      expect(
+        const ProductCardModel(
+          id: 1,
+          slug: '1',
+          name: 'y',
+          photoUrl: 'p',
+        ).imageUrls,
+        ['p'],
+      );
+    });
+  });
+
+  testWidgets('purchased-by sits directly under the title', (tester) async {
+    await _pump(
+      tester,
+      CustomScrollView(
+        slivers: [
+          ProductGridSliver(items: const [_full], showPurchasedBy: true),
+        ],
+      ),
+    );
+    final title = tester.getRect(
+      find.textContaining('زيت زيتون، 1 لتر', findRichText: true),
+    );
+    final line = tester.getRect(
+      find.byKey(const ValueKey('card-purchased-by')),
+    );
+    final rating = tester.getRect(find.text('4.5'));
+    expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
+    expect(line.top - title.bottom, lessThan(4));
+    expect(rating.top, greaterThanOrEqualTo(line.bottom - 0.5));
+  });
 }
 
 bool _ellipsized(WidgetTester tester, Finder finder) {

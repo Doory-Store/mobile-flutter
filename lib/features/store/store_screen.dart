@@ -179,7 +179,7 @@ class _StoreBodyState extends ConsumerState<_StoreBody> {
             ),
           ),
         ),
-        ProductGridSliver(items: items),
+        ProductGridSliver(items: items, swipeImages: true),
       ],
     );
   }
