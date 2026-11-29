@@ -110,7 +110,9 @@ abstract final class PdpMock {
 
   // BACKEND: AVAILABLE GET /products/{id} → store.average_rating, store.followers_count (returned, not mapped in StoreRefDto)
   static const sellerScore = '8.9';
-  static const sellerFollowers = '1.1K';
+
+  /// Shown (red) only when GET /products/{id} has no store.followers_count.
+  static const sellerFollowers = 1200;
 
   // BACKEND: AVAILABLE GET /products/{id}/questions (paged; POST /products/{id}/questions needs auth)
   static const questions = <PdpQuestion>[

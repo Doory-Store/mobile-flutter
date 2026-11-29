@@ -132,6 +132,8 @@ class ProductDetailModel {
     this.reviewsCount = 0,
     this.viewers,
     this.shareUrl,
+    this.storeFollowersCount,
+    this.storeVerified,
     this.sample = false,
   });
 
@@ -142,6 +144,15 @@ class ProductDetailModel {
   final int? storeId;
   final String? storeName;
   final String? storeSlug;
+
+  /// `store.followers_count` on GET /products/{id}.
+  // BACKEND: AVAILABLE GET /products/{id} → store.followers_count
+  final int? storeFollowersCount;
+
+  /// Verified-seller flag. Always null for now: neither GET /products/{id}
+  /// nor GET /stores/{slug} returns one (only `brand_verified`).
+  // BACKEND: MISSING store verified flag (e.g. store.is_verified)
+  final bool? storeVerified;
   final int? categoryId;
   final String? categoryName;
   final String? categorySlug;
@@ -414,7 +425,11 @@ HomeContent mapHome(HomeDto dto, {bool sample = false}) {
   );
 }
 
-ProductDetailModel? mapDetail(ProductDetailDto dto, {bool sample = false}) {
+ProductDetailModel? mapDetail(
+  ProductDetailDto dto, {
+  bool sample = false,
+  int? storeFollowersCount,
+}) {
   final id = dto.id;
   final name = dto.name;
   if (id == null || name == null || name.isEmpty) return null;
@@ -449,8 +464,20 @@ ProductDetailModel? mapDetail(ProductDetailDto dto, {bool sample = false}) {
     reviewsCount: dto.reviewsCount ?? 0,
     viewers: _mapViewers(dto.viewerActivity),
     shareUrl: dto.share?.url,
+    storeFollowersCount: storeFollowersCount,
     sample: sample,
   );
+}
+
+/// `store.followers_count` from a raw GET /products/{id} body (not in
+/// [StoreRefDto], so read here without regenerating the DTOs).
+int? storeFollowersFromRaw(Map<dynamic, dynamic> raw) {
+  final store = raw['store'];
+  if (store is! Map) return null;
+  final value = store['followers_count'];
+  if (value is num) return value < 0 ? null : value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }
 
 List<CategoryNode> buildCategoryTree(List<CategoryDto> flat) {

@@ -1030,6 +1030,12 @@ class _SellerBlock extends ConsumerWidget {
                           style: DooryTypography.labelStrong(context),
                         ),
                       ),
+                      if (product.storeVerified != false) ...[
+                        const SizedBox(width: 4),
+                        _VerifiedSellerBadge(
+                          sample: product.storeVerified == null,
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       // BACKEND: AVAILABLE GET /products/{id} → store.average_rating (returned, not mapped)
                       Container(
@@ -1051,40 +1057,84 @@ class _SellerBlock extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  // BACKEND: AVAILABLE GET /products/{id} → store.followers_count (returned, not mapped)
-                  Text(
-                    PdpStrings.followers(PdpMock.sellerFollowers),
-                    style: DooryTypography.cardMeta(context),
-                  ),
                 ],
               ),
             ),
           ),
-          // BACKEND: AVAILABLE POST/DELETE /stores/{slug}/follow (auth; follow kept on device)
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: following
-                  ? DooryColors.textSecondary
-                  : DooryColors.primary,
-              side: BorderSide(
-                color: following ? DooryColors.border : DooryColors.primary,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // BACKEND: AVAILABLE POST/DELETE /stores/{slug}/follow (auth; follow kept on device)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: following
+                      ? DooryColors.textSecondary
+                      : DooryColors.primary,
+                  side: BorderSide(
+                    color: following ? DooryColors.border : DooryColors.primary,
+                  ),
+                  minimumSize: const Size(72, 36),
+                ),
+                onPressed: () async {
+                  final now = await ref
+                      .read(localIdSetProvider(followedStoresKey).notifier)
+                      .toggle(followKey);
+                  if (context.mounted) {
+                    showToast(
+                      context,
+                      now ? PdpStrings.followedOnDevice : PdpStrings.unfollowed,
+                    );
+                  }
+                },
+                child: Text(
+                  following ? PdpStrings.following : PdpStrings.follow,
+                ),
               ),
-              minimumSize: const Size(72, 36),
-            ),
-            onPressed: () async {
-              final now = await ref
-                  .read(localIdSetProvider(followedStoresKey).notifier)
-                  .toggle(followKey);
-              if (context.mounted) {
-                showToast(
+              const SizedBox(height: 2),
+              // BACKEND: AVAILABLE GET /products/{id} → store.followers_count
+              // (red sample only when the field is absent).
+              Text(
+                PdpStrings.followers(
+                  product.storeFollowersCount ?? PdpMock.sellerFollowers,
+                ),
+                key: const ValueKey('pdp-seller-followers'),
+                style: DooryTypography.cardMeta(
                   context,
-                  now ? PdpStrings.followedOnDevice : PdpStrings.unfollowed,
-                );
-              }
-            },
-            child: Text(following ? PdpStrings.following : PdpStrings.follow),
+                  color: product.storeFollowersCount == null
+                      ? DooryColors.backendMissing
+                      : DooryColors.textSecondary,
+                ),
+              ),
+            ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Verified-seller tick next to the store name (Trendyol style). Red while
+/// it is a sample: the API has no store verified flag yet.
+// BACKEND: MISSING store verified flag on GET /products/{id} → store and
+// GET /stores/{slug} (only brand_verified exists).
+class _VerifiedSellerBadge extends StatelessWidget {
+  const _VerifiedSellerBadge({required this.sample});
+
+  final bool sample;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = sample ? DooryColors.backendMissing : DooryColors.primary;
+    return Semantics(
+      label: PdpStrings.verifiedSeller,
+      child: Tooltip(
+        message: PdpStrings.verifiedSeller,
+        child: Icon(
+          Icons.verified,
+          key: const ValueKey('pdp-seller-verified'),
+          size: 16,
+          color: color,
+        ),
       ),
     );
   }

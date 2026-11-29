@@ -137,7 +137,10 @@ class _PdpExpandableState extends State<PdpExpandable> {
             child: InkWell(
               onTap: () => setState(() => _open = !_open),
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 12, 14),
+                // The arrow glyph sits 6 dp inside its 24 dp box, so a 10 dp
+                // end inset puts it flush with the 16 dp content edge (the
+                // left edge in RTL), like Trendyol.
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 10, 14),
                 child: Row(
                   children: [
                     if (widget.leading != null) ...[
@@ -171,7 +174,11 @@ class _PdpExpandableState extends State<PdpExpandable> {
                     AnimatedRotation(
                       turns: _open ? 0.5 : 0,
                       duration: const Duration(milliseconds: 200),
-                      child: Icon(Icons.keyboard_arrow_down, color: muted),
+                      child: Icon(
+                        Icons.keyboard_arrow_down,
+                        key: const ValueKey('pdp-expand-arrow'),
+                        color: muted,
+                      ),
                     ),
                   ],
                 ),

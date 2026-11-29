@@ -9,6 +9,7 @@ import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
+import 'package:doory_mobile/features/product/pdp_widgets.dart';
 import 'package:doory_mobile/features/product/product_screen.dart';
 import 'package:doory_mobile/features/search/search_screen.dart';
 import 'package:doory_mobile/features/shell/doory_shell.dart';
@@ -68,10 +69,29 @@ Widget _host(SharedPreferences prefs, FakeTransport transport, Widget home) {
   );
 }
 
-FakeTransport _pdpTransport() => FakeTransport((path, query) async {
-  if (path == '/products/7') return _product();
-  throw const ApiException(ApiFailureKind.notFound, 'no');
-});
+FakeTransport _pdpTransport({Map<String, dynamic>? store}) =>
+    FakeTransport((path, query) async {
+      if (path == '/products/7') {
+        return {..._product(), 'store': ?store};
+      }
+      throw const ApiException(ApiFailureKind.notFound, 'no');
+    });
+
+Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
+  final pdpScroll = find
+      .descendant(
+        of: find.byType(ProductScreen),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection != AxisDirection.left &&
+              widget.axisDirection != AxisDirection.right,
+        ),
+      )
+      .first;
+  await tester.scrollUntilVisible(finder, 200, scrollable: pdpScroll);
+  await tester.pumpAndSettle();
+}
 
 Future<void> _phone(WidgetTester tester) async {
   // A short landscape 800×600 surface buries the title under a 4:5 gallery.
@@ -167,7 +187,7 @@ void main() {
           .first;
 
       final markers = <String, Finder>{
-        'seller': find.text(PdpStrings.followers(PdpMock.sellerFollowers)),
+        'seller': find.byKey(const ValueKey('pdp-seller-followers')),
         'campaigns': find.text(PdpStrings.campaignsTitle),
         'delivery': find.text(PdpMock.expectedDelivery),
         'shipping': find.text(PdpStrings.shippingTitle),
@@ -288,6 +308,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(PdpStrings.shareTitle), findsOneWidget);
       expect(find.text('https://example.test/ar/p/7-zayt'), findsOneWidget);
+    });
+
+    testWidgets('seller: live follower count under «تابع», red verified tick', (
+      tester,
+    ) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(
+          prefs,
+          _pdpTransport(
+            store: {
+              'id': 3,
+              'name': 'بقالية أبو سليم',
+              'slug': 'abu-saleem',
+              'followers_count': 1500,
+            },
+          ),
+          const ProductScreen(ref: '7-zayt'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final followers = find.byKey(const ValueKey('pdp-seller-followers'));
+      await _scrollTo(tester, followers);
+
+      final text = tester.widget<Text>(followers);
+      expect(text.data, '1.5 ألف متابع');
+      expect(text.style?.color, DooryColors.textSecondary);
+      // Directly under the «تابع» button, sharing its column.
+      final button = find.widgetWithText(OutlinedButton, PdpStrings.follow);
+      expect(
+        tester.getTopLeft(followers).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(button).dy),
+      );
+      expect(
+        tester.getCenter(followers).dx,
+        moreOrLessEquals(tester.getCenter(button).dx, epsilon: 0.5),
+      );
+
+      // No verified flag in the API: a red sample tick beside the name.
+      final tick = tester.widget<Icon>(
+        find.byKey(const ValueKey('pdp-seller-verified')),
+      );
+      expect(tick.color, DooryColors.backendMissing);
+      expect(find.byTooltip(PdpStrings.verifiedSeller), findsOneWidget);
+    });
+
+    testWidgets('seller: follower count falls back to a red sample', (
+      tester,
+    ) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(prefs, _pdpTransport(), const ProductScreen(ref: '7-zayt')),
+      );
+      await tester.pumpAndSettle();
+      final followers = find.byKey(const ValueKey('pdp-seller-followers'));
+      await _scrollTo(tester, followers);
+      final text = tester.widget<Text>(followers);
+      expect(text.data, PdpStrings.followers(PdpMock.sellerFollowers));
+      expect(text.data, '1.2 ألف متابع');
+      expect(text.style?.color, DooryColors.backendMissing);
+    });
+
+    testWidgets('description arrow sits flush with the end (left) edge', (
+      tester,
+    ) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(prefs, _pdpTransport(), const ProductScreen(ref: '7-zayt')),
+      );
+      await tester.pumpAndSettle();
+      final section = find.ancestor(
+        of: find.text(PdpStrings.descriptionTitle),
+        matching: find.byType(PdpExpandable),
+      );
+      await _scrollTo(tester, find.text(PdpStrings.descriptionTitle));
+      final arrow = find.descendant(
+        of: section,
+        matching: find.byKey(const ValueKey('pdp-expand-arrow')),
+      );
+      expect(arrow, findsOneWidget);
+      // Measure the unrotated box (the open arrow is turned 180°).
+      final arrowBox = find.ancestor(
+        of: arrow,
+        matching: find.byType(AnimatedRotation),
+      );
+      final body = find.descendant(
+        of: section,
+        matching: find.byType(PdpReadMore),
+      );
+      // RTL: the end edge is the left. The glyph is inset 6 dp in its 24 dp
+      // box, so its visible edge lines up with the description text.
+      expect(
+        tester.getTopLeft(arrowBox).dx + 6,
+        moreOrLessEquals(tester.getTopLeft(body).dx, epsilon: 0.5),
+      );
+      expect(
+        tester.getTopLeft(arrowBox).dx,
+        lessThan(tester.getTopLeft(find.text(PdpStrings.descriptionTitle)).dx),
+      );
     });
   });
 

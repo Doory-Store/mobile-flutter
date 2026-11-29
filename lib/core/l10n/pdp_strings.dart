@@ -63,7 +63,29 @@ abstract final class PdpStrings {
   static const showLess = 'عرض أقل';
 
   static const sellerTitle = 'البائع';
-  static String followers(String count) => '$count متابع';
+
+  /// «1.2 ألف متابع», «200 متابع», «3.4 مليون متابع».
+  static String followers(int count) => '${compactCount(count)} متابع';
+
+  /// Arabic compact count: 950 → «950», 1200 → «1.2 ألف», 3400000 →
+  /// «3.4 مليون». One decimal, dropped when it is zero.
+  static String compactCount(int count) {
+    String one(double value) {
+      final fixed = value.toStringAsFixed(1);
+      return fixed.endsWith('.0')
+          ? fixed.substring(0, fixed.length - 2)
+          : fixed;
+    }
+
+    if (count < 1000) return '$count';
+    final thousands = count / 1000;
+    if (double.parse(thousands.toStringAsFixed(1)) < 1000) {
+      return '${one(thousands)} ألف';
+    }
+    return '${one(count / 1000000)} مليون';
+  }
+
+  static const verifiedSeller = 'بائع موثّق';
   static const follow = 'تابع';
   static const following = 'متابَع';
   static const followedOnDevice = 'تمت المتابعة على هذا الجهاز';
