@@ -43,7 +43,8 @@ mock data file repeats the tag next to each placeholder.
 | Payment-method chips | MISSING | No buyer payment-methods list on the product. |
 | Return policy row and sheet | MISSING | No per-store return policy text. Only `POST /orders/{public_id}/return-requests`. |
 | Seller score | AVAILABLE | `GET /products/{id}` → `store.average_rating` (returned, not mapped in `StoreRefDto`). |
-| Seller follower count | AVAILABLE | `GET /products/{id}` → `store.followers_count` (returned, not mapped). |
+| Seller follower count (small line under «تابع», «1.2 ألف متابع») | AVAILABLE | `GET /products/{id}` → `store.followers_count` (checked live, e.g. 200), read from the raw body by `storeFollowersFromRaw` into `ProductDetailModel.storeFollowersCount`; also on `GET /stores/{slug}`. Arabic compact format (`PdpStrings.compactCount`). A red sample (1200) shows only when the field is absent (e.g. demo data). |
+| Verified-seller badge (tick beside the store name) | **MISSING** | Neither `GET /products/{id}` → `store` (id, name, slug, average_rating, reviews_count, followers_count, products_count) nor `GET /stores/{slug}` has a verified flag (checked live and in the backend checkout; only `brand_verified` exists, for brands). Shown as a red sample tick. Needs e.g. `store.is_verified` (boolean) on both. |
 | Follow / unfollow seller | AVAILABLE | `POST /stores/{slug}/follow`, `DELETE /stores/{slug}/follow` (auth). Follow is kept on the device. |
 | Q&A preview and sheet | AVAILABLE | `GET /products/{id}/questions`. Sample questions are shown. |
 | Ask a question form | AVAILABLE | `POST /products/{id}/questions` (auth). Sending is not wired. |
@@ -227,3 +228,33 @@ Checked 2026-11-26 against `BackEnd/backend` (`BuyerCatalogListParams`, `BuyerSe
 | Per-card art direction | MISSING | one crop rule for all cards |
 | Visual search (camera on the pill) | NOT WIRED | `showNotWired`; no image-search endpoint |
 | Deep link `/categories/c/:slug` | AVAILABLE | still opens the listing; back goes to the landing |
+
+## Favorites page («المفضلات», tab 2)
+
+Strip of four tabs (المفضلات، التنبيهات، المتاجر المتابعة، سجل التصفح),
+filter bar, row cards, alerts, followed stores, guest card. Everything is
+local today: the app sends no auth token, so none of the authenticated
+endpoints below is called.
+
+| Screen / element | Tag | Endpoint or needed data |
+| --- | --- | --- |
+| Favorites list, add, remove | AVAILABLE (auth) | `GET /favorites` (product cards; `sort` newest/price_asc/price_desc, `min_price_syp`, `max_price_syp`, `page`, `per_page` ≤ 50), `POST /favorites {product_id}` (201/200), `DELETE /favorites/{product_id}` (204). Local today: `doory.favorites.v2` (v1 is migrated on first write; its `price_syp` becomes the heart price). |
+| Search and «الفئة» filter on favorites | **MISSING** | `GET /favorites` has no `q` or `category`, and the card has no category. Filtering is local; the category is read lazily from `GET /products/{id}` (public). |
+| «منخفض من» strip (price at heart time) | **MISSING** on the server | Needs `price_at_favorite_syp` and `favorited_at` on `GET /favorites`. Computed locally from the saved heart price vs the live `GET /products/{id}` price. |
+| Struck compare-at price and discount badge on rows | AVAILABLE | Card `compare_at_syp` / `discount_percent` (saved from the hearted card; a heart from the product page has none). |
+| Stock per row / quantity limit | **MISSING** | The card hides stock; the quantity sheet is capped at 10 on the client. |
+| «منتجات مشابهة» (3-dot menu) | AVAILABLE (live only) | `GET /products/{id}/recommendations` → `similar`, `related`, `also_viewed` on the live API; the backend checkout returns `related`, `bought_together`, `recently_viewed`. Not wired: the page shows same-category `GET /products?category_id=`. |
+| «مشاركة» (3-dot menu) | AVAILABLE | Card `share.url` / detail share URL; saved from the product page or read from `GET /products/{id}`. |
+| «مقترحات لك» | **MISSING** (red «غير مدعوم») | No personalised feed and no `/recommendations` route (404). Sample = `GET /products?per_page=10`, saved products left out. |
+| «اشترى 20 شخصاً هذا المنتج» (for-you cards and favorite rows) | **MISSING** (red sample 20) | Needs a per-product purchase count (`purchases_count` / `sold_count`) on the card payload (GET /products, /favorites, /home). |
+| Favorite row details (Home card parity) | mixed | AVAILABLE: `brand_name`/`brand_verified`/`store_name` line, `name` under it, `average_rating`, `reviews_count`, `price_syp`, `compare_at_syp`, `discount_percent`. **MISSING** (red): photo-review camera flag, «خصم صافٍ» net-discount tag, purchase count. |
+| In-card photo gallery (large grid cards: categories listing, search/collection/store grids, «مقترحات لك», followed-store products, similar; **not** Favorites rows, which keep one static photo) | **MISSING** on list payloads | Card payloads (`GET /products`, `/home`, `/stores/{slug}` products, `/favorites`) carry a single `photo` (checked live); only `GET /products/{id}` returns `photos[]`. No extra request is made per card: `cachedGalleryProvider` (lib/features/listing/cached_gallery.dart) uses photos already on the device — the favorites store (`doory.favorites.v2` → `photos`), the browsing history (`photos`, saved when a product page opens), or a product detail that is already loaded. Otherwise the photo is static. Needs `photos[]` (or `gallery`) on `ProductCardResource`. |
+| Alerts tab (التنبيهات) | AVAILABLE (auth) | `GET /product-watches` (card + `watch_price_drop`, `watch_back_in_stock`; no slug, rating, compare-at, brand), `POST /product-watches {product_id, price_drop, back_in_stock}`, `DELETE /product-watches/{product_id}`. Local today: the product page's `price-watches` / `stock-watches` id sets, resolved through `GET /products/{id}`. Red note on the tab. |
+| Edit one alert type | **MISSING** | No PATCH; a repeated POST keeps the old flags. |
+| Price when the alert was set | **MISSING** | Stored internally (`last_price_drop_notified_minor`), not returned. |
+| Push delivery of alerts | **MISSING in the app** | Notifications are not wired. |
+| Followed stores tab | AVAILABLE (auth) | `GET /followed-stores` (id, name, slug, description, area_label, followers_count, is_followed, average_rating, reviews_count, share), `POST/DELETE /stores/{slug}/follow`, `GET /followed-stores/products`. Local today: `followed-stores` set, resolved through public `GET /stores/{slug}`. Red note on the tab. |
+| Followed stores «المنتجات» switch | AVAILABLE (auth, not wired) / public stand-in | `GET /followed-stores/products` (auth → 401 without a token). Used instead: public `GET /stores/{slug}` → `products` (`data` + `meta`, first page of 20; `page`/`per_page` work), one call per followed slug, mixed round-robin. `GET /products` ignores a `store` filter (checked live). **MISSING**: products for stores saved by numeric id only (red note). |
+| Store logo | **MISSING** | No logo in the backend checkout (`BuyerStoreSummaryResource`); live `GET /stores/{slug}` has `logo_url` (null so far), not mapped. Fallback letter disc. |
+| Guest card «مفضلاتك على كل أجهزتك» | **MISSING** (red «غير مدعوم») | No merge of local favorites into the account. |
+| «سجل التصفح» tab | see Browsing history | Reuses the history page body (local, up to 30). |
