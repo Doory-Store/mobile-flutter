@@ -18,6 +18,7 @@ import '../features/checkout/checkout_screen.dart';
 import '../features/checkout/order_confirmation_screen.dart';
 import '../features/debug/api_status_screen.dart';
 import '../features/favorites/favorites_screen.dart';
+import '../features/favorites/similar_products_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/listing/collection_screen.dart';
 import '../features/listing/listing_screen.dart';
@@ -44,6 +45,14 @@ List<RouteBase> browseRoutes() {
     GoRoute(
       path: 'history',
       builder: (context, state) => const BrowsingHistoryScreen(),
+    ),
+    GoRoute(
+      path: 'products/:id/similar',
+      builder: (context, state) => SimilarProductsScreen(
+        productId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+        name: state.uri.queryParameters['name'],
+        categoryId: int.tryParse(state.uri.queryParameters['cat'] ?? ''),
+      ),
     ),
     GoRoute(
       path: 'products',
@@ -190,7 +199,9 @@ GoRouter buildRouter() {
             routes: [
               GoRoute(
                 path: '/favorites',
-                builder: (context, state) => const FavoritesScreen(),
+                builder: (context, state) => FavoritesScreen(
+                  initialTab: state.uri.queryParameters['tab'],
+                ),
                 routes: browseRoutes(),
               ),
             ],

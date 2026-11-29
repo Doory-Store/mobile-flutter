@@ -81,7 +81,16 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
 
   Future<void> _toggleFavorite(ProductDetailModel product, bool saved) async {
     // BACKEND: AVAILABLE POST /favorites, DELETE /favorites/{product_id} (auth; favorites stay on device for now)
-    await ref.read(favoritesProvider.notifier).toggle(product.toCard());
+    // The detail payload knows the category and share link that a card lacks,
+    // so the Favorites filters and «مشاركة» work without another call.
+    await ref
+        .read(favoritesProvider.notifier)
+        .toggle(
+          product.toCard(),
+          categoryId: product.categoryId,
+          categoryName: product.categoryName,
+          shareUrl: product.shareUrl,
+        );
     if (mounted) {
       showToast(
         context,

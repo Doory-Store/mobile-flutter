@@ -47,6 +47,26 @@ void pushHistory(BuildContext context) {
   context.push('$prefix/history');
 }
 
+/// «منتجات مشابهة» for a saved product ([name] is the subtitle,
+/// [categoryId] saves a lookup when it is already known).
+void pushSimilar(
+  BuildContext context,
+  int productId, {
+  String? name,
+  int? categoryId,
+}) {
+  final prefix = currentTabPrefix(context);
+  final query = <String, String>{
+    if (name != null && name.isNotEmpty) 'name': name,
+    if (categoryId != null) 'cat': '$categoryId',
+  };
+  final uri = Uri(
+    path: '$prefix/products/$productId/similar',
+    queryParameters: query.isEmpty ? null : query,
+  );
+  context.push(uri.toString());
+}
+
 void pushStore(BuildContext context, String slug) {
   final prefix = currentTabPrefix(context);
   context.push('$prefix/s/$slug');

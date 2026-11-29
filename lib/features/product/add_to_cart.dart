@@ -22,15 +22,17 @@ ProductOptionModel? effectiveOption(
   return product.options.length == 1 ? product.options.first : null;
 }
 
-/// Adds one unit of [product] to the cart, exactly as the product page does:
-/// several options open the option sheet first, then a toast offers «عرض
-/// السلة». [onOptionPicked] reports the option chosen in the sheet.
+/// Adds [quantity] units (default one) of [product] to the cart, exactly as
+/// the product page does: several options open the option sheet first, then
+/// a toast offers «عرض السلة». [onOptionPicked] reports the option chosen in
+/// the sheet.
 Future<void> addProductToCart(
   BuildContext context,
   WidgetRef ref,
   ProductDetailModel product, {
   int? selectedId,
   ValueChanged<int>? onOptionPicked,
+  int quantity = 1,
 }) async {
   var option = effectiveOption(product, selectedId);
   if (product.options.length > 1 && option == null) {
@@ -49,7 +51,7 @@ Future<void> addProductToCart(
       .add(
         CartLineDraft(
           product: product.toCard(),
-          quantity: 1,
+          quantity: quantity,
           optionId: option?.id,
           optionLabel: option?.label,
           storeId: product.storeId,
@@ -58,7 +60,7 @@ Future<void> addProductToCart(
   if (!context.mounted) return;
   showToast(
     context,
-    ShopStrings.addedToCart(1),
+    ShopStrings.addedToCart(quantity),
     actionLabel: ShopStrings.viewCart,
     onAction: () => context.go('/cart'),
   );

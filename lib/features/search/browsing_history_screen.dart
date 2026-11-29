@@ -43,20 +43,98 @@ bool _dropped(HistoryEntry entry, int? current) {
   return viewed != null && current != null && current < viewed;
 }
 
+/// «حذف الكل»: confirms, then empties the local list.
+// BACKEND: MISSING delete/clear of server-side views.
+Future<void> confirmClearBrowsingHistory(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text(SearchStrings.historyClearTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(SearchStrings.historyClearBody),
+          const SizedBox(height: 8),
+          Text(
+            SearchStrings.historyClearLocalOnly,
+            key: const ValueKey('history-local-only-note'),
+            style: _t(11, FontWeight.w600, DooryColors.backendMissing),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text(DooryStrings.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text(SearchStrings.historyDelete),
+        ),
+      ],
+    ),
+  );
+  if (ok == true) await ref.read(browsingHistoryProvider.notifier).clear();
+}
+
 /// «سجّل التصفح»: the products the shopper opened, newest first, as rows.
 ///
 /// The list is local (see [BrowsingHistory]); «حذف الكل» and per-row delete
 /// empty this device only. The switch stops recording; it keeps what is saved.
 /// BACKEND: MISSING server-side history list, delete, and on/off («غير مدعوم»).
-class BrowsingHistoryScreen extends ConsumerStatefulWidget {
+class BrowsingHistoryScreen extends ConsumerWidget {
   const BrowsingHistoryScreen({super.key});
 
   @override
-  ConsumerState<BrowsingHistoryScreen> createState() =>
-      _BrowsingHistoryScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasItems = ref.watch(
+      browsingHistoryProvider.select((items) => items.isNotEmpty),
+    );
+    return Scaffold(
+      backgroundColor: DooryColors.surfaceSubtle,
+      appBar: AppBar(
+        toolbarHeight: 56,
+        backgroundColor: DooryColors.surface,
+        surfaceTintColor: DooryColors.surface,
+        title: Text(
+          SearchStrings.browsingHistory,
+          style: _t(16, FontWeight.w700),
+        ),
+        actions: [
+          if (hasItems)
+            TextButton(
+              onPressed: () => confirmClearBrowsingHistory(context, ref),
+              child: Text(
+                SearchStrings.historyDeleteAll,
+                style: _t(16, FontWeight.w700, DooryColors.primary),
+              ),
+            ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: const BrowsingHistoryBody(),
+    );
+  }
 }
 
-class _BrowsingHistoryScreenState extends ConsumerState<BrowsingHistoryScreen> {
+/// Everything under the history AppBar: the switch card, the chips, the row
+/// cards, and the empty states. The Favorites page reuses it as its
+/// «سجل التصفح» tab with [showDeleteAllRow] on (it has no AppBar there).
+class BrowsingHistoryBody extends ConsumerStatefulWidget {
+  const BrowsingHistoryBody({this.showDeleteAllRow = false, super.key});
+
+  final bool showDeleteAllRow;
+
+  @override
+  ConsumerState<BrowsingHistoryBody> createState() =>
+      _BrowsingHistoryBodyState();
+}
+
+class _BrowsingHistoryBodyState extends ConsumerState<BrowsingHistoryBody> {
   bool _dropsOnly = false;
   int? _categoryId;
 
@@ -99,48 +177,6 @@ class _BrowsingHistoryScreenState extends ConsumerState<BrowsingHistoryScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _confirmClear() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(SearchStrings.historyClearTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(SearchStrings.historyClearBody),
-            const SizedBox(height: 8),
-            // BACKEND: MISSING delete/clear of server-side views.
-            Text(
-              SearchStrings.historyClearLocalOnly,
-              key: const ValueKey('history-local-only-note'),
-              style: _t(11, FontWeight.w600, DooryColors.backendMissing),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(DooryStrings.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(SearchStrings.historyDelete),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await ref.read(browsingHistoryProvider.notifier).clear();
-      if (mounted) {
-        setState(() {
-          _dropsOnly = false;
-          _categoryId = null;
-        });
-      }
-    }
   }
 
   Future<void> _pickCategory(List<HistoryEntry> items) async {
@@ -198,6 +234,15 @@ class _BrowsingHistoryScreenState extends ConsumerState<BrowsingHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // «حذف الكل» (from the AppBar or the tab row) also drops the filters.
+    ref.listen(browsingHistoryProvider, (previous, next) {
+      if (next.isEmpty && (_dropsOnly || _categoryId != null)) {
+        setState(() {
+          _dropsOnly = false;
+          _categoryId = null;
+        });
+      }
+    });
     final items = ref.watch(browsingHistoryProvider);
     final enabled = ref.watch(browsingHistoryEnabledProvider);
 
@@ -230,92 +275,87 @@ class _BrowsingHistoryScreenState extends ConsumerState<BrowsingHistoryScreen> {
       ];
     }
 
-    return Scaffold(
-      backgroundColor: DooryColors.surfaceSubtle,
-      appBar: AppBar(
-        toolbarHeight: 56,
-        backgroundColor: DooryColors.surface,
-        surfaceTintColor: DooryColors.surface,
-        title: Text(
-          SearchStrings.browsingHistory,
-          style: _t(16, FontWeight.w700),
-        ),
-        actions: [
-          if (items.isNotEmpty)
-            TextButton(
-              onPressed: _confirmClear,
-              child: Text(
-                SearchStrings.historyDeleteAll,
-                style: _t(16, FontWeight.w700, DooryColors.primary),
-              ),
-            ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: Column(
-        children: [
+    return Column(
+      children: [
+        if (widget.showDeleteAllRow && items.isNotEmpty)
           ColoredBox(
             color: DooryColors.surface,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SwitchCard(
-                  enabled: enabled,
-                  onChanged: _toggleRecording,
-                  onInfo: _showInfo,
-                ),
-                if (!enabled)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0),
-                    child: Text(
-                      SearchStrings.historyPaused,
-                      key: const ValueKey('history-paused'),
-                      style: _t(12, FontWeight.w400, DooryColors.textMuted),
-                    ),
+            child: SizedBox(
+              height: 40,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  key: const ValueKey('history-tab-delete-all'),
+                  onPressed: () => confirmClearBrowsingHistory(context, ref),
+                  child: Text(
+                    SearchStrings.historyDeleteAll,
+                    style: _t(14, FontWeight.w700, DooryColors.primary),
                   ),
-                if (items.isNotEmpty)
-                  _FilterChips(
-                    dropsOnly: _dropsOnly,
-                    categoryName: categoryName,
-                    onDrops: () => setState(() => _dropsOnly = !_dropsOnly),
-                    onCategory: () => _pickCategory(items),
-                  )
-                else
-                  const SizedBox(height: 12),
-              ],
+                ),
+              ),
             ),
           ),
-          Expanded(
-            child: items.isEmpty
-                ? const _EmptyHistory()
-                : visible.isEmpty
-                ? _FilteredEmpty(
-                    onClear: () => setState(() {
-                      _dropsOnly = false;
-                      _categoryId = null;
-                    }),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsetsDirectional.all(8),
-                    itemCount: visible.length,
-                    separatorBuilder: (context, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final entry = visible[index];
-                      final current = currents[entry.id];
-                      if (current != null && current.isLoading) {
-                        return const SkeletonBox(height: 144);
-                      }
-                      return HistoryRowCard(
-                        key: ValueKey('history-row-${entry.id}'),
-                        entry: entry,
-                        currentPriceSyp: _dropsOnly ? current?.value : null,
-                        onDelete: () => _delete(entry, items),
-                      );
-                    },
+        ColoredBox(
+          color: DooryColors.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SwitchCard(
+                enabled: enabled,
+                onChanged: _toggleRecording,
+                onInfo: _showInfo,
+              ),
+              if (!enabled)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 0),
+                  child: Text(
+                    SearchStrings.historyPaused,
+                    key: const ValueKey('history-paused'),
+                    style: _t(12, FontWeight.w400, DooryColors.textMuted),
                   ),
+                ),
+              if (items.isNotEmpty)
+                _FilterChips(
+                  dropsOnly: _dropsOnly,
+                  categoryName: categoryName,
+                  onDrops: () => setState(() => _dropsOnly = !_dropsOnly),
+                  onCategory: () => _pickCategory(items),
+                )
+              else
+                const SizedBox(height: 12),
+            ],
           ),
-        ],
-      ),
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? const _EmptyHistory()
+              : visible.isEmpty
+              ? _FilteredEmpty(
+                  onClear: () => setState(() {
+                    _dropsOnly = false;
+                    _categoryId = null;
+                  }),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsetsDirectional.all(8),
+                  itemCount: visible.length,
+                  separatorBuilder: (context, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final entry = visible[index];
+                    final current = currents[entry.id];
+                    if (current != null && current.isLoading) {
+                      return const SkeletonBox(height: 144);
+                    }
+                    return HistoryRowCard(
+                      key: ValueKey('history-row-${entry.id}'),
+                      entry: entry,
+                      currentPriceSyp: _dropsOnly ? current?.value : null,
+                      onDelete: () => _delete(entry, items),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
