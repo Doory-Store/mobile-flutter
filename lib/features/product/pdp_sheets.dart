@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -14,6 +13,7 @@ import '../../data/models/catalog_models.dart';
 import '../../data/models/commerce_models.dart';
 import '../store/store_screen.dart';
 import 'pdp_mock.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// Share options. Uses the live `share.url` / `share_text` from the product.
 Future<void> showPdpShareSheet(
@@ -387,7 +387,7 @@ class _VariantSheetState extends State<_VariantSheet> {
                   height: 90,
                   child: photo == null
                       ? const ColoredBox(color: DooryColors.surfaceSubtle)
-                      : CachedNetworkImage(
+                      : SafeNetworkImage(
                           imageUrl: photo,
                           fit: BoxFit.cover,
                           memCacheWidth: 200,

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +12,7 @@ import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../shell/tab_signal.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// Card fill. Not a token: closer to Trendyol than `surfaceSubtle`.
 const _cardColor = Color(0xFFEEEEEE);
@@ -304,7 +304,7 @@ class _CardPhoto extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        CachedNetworkImage(
+        SafeNetworkImage(
           imageUrl: url,
           fit: BoxFit.cover,
           alignment: Alignment.bottomCenter,

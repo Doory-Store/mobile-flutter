@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +16,7 @@ import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../product/add_to_cart.dart';
 import '../product/pdp_sheets.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 TextStyle _t(
   double size,
@@ -405,7 +405,7 @@ class _Photo extends StatelessWidget {
       dotsBottom: !buyable ? 30 : (droppedFrom != null ? 39 : 6),
       imageBuilder: (context, url) => url == null
           ? const _NoPhoto()
-          : CachedNetworkImage(
+          : SafeNetworkImage(
               imageUrl: url,
               fit: BoxFit.cover,
               memCacheWidth: 360,

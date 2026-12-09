@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/doory_tokens.dart';
 import '../theme/doory_typography.dart';
 import '../../data/models/catalog_models.dart';
+import 'safe_network_image.dart';
 
 /// Circular category photo with a letter-on-pastel fallback.
 class CategoryAvatar extends StatelessWidget {
@@ -63,7 +63,7 @@ class CategoryAvatar extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: _hasUrl
-            ? CachedNetworkImage(
+            ? SafeNetworkImage(
                 imageUrl: _url!,
                 fit: BoxFit.cover,
                 fadeInDuration: const Duration(milliseconds: 200),

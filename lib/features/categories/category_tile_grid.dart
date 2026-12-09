@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/doory_strings.dart';
@@ -8,6 +7,7 @@ import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/category_avatar.dart';
 import '../../core/widgets/chrome.dart';
 import '../../data/models/catalog_models.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// 3-column subcategory tiles plus a trailing «عرض الكل» tile.
 ///
@@ -221,7 +221,7 @@ class _TilePhoto extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(DooryTokens.of(context).radiusCard),
         child: hasUrl
-            ? CachedNetworkImage(
+            ? SafeNetworkImage(
                 imageUrl: url,
                 fit: BoxFit.cover,
                 width: CategoryTileGrid.tileWidth,

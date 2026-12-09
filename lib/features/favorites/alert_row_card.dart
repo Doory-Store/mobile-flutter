@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +10,7 @@ import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../product/add_to_cart.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 TextStyle _t(
   double size,
@@ -144,7 +144,7 @@ class _AlertRowCardState extends ConsumerState<AlertRowCard> {
                   height: 116,
                   child: photo == null
                       ? const _NoPhoto()
-                      : CachedNetworkImage(
+                      : SafeNetworkImage(
                           imageUrl: photo,
                           fit: BoxFit.cover,
                           memCacheWidth: 246,

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +14,7 @@ import '../../data/models/product_query.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../listing/catalog_widgets.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// Sample data for «قطع لك خصيصًا»: the newest 10 products.
 // BACKEND: MISSING personalised recommendations feed for a signed-in buyer
@@ -161,7 +161,7 @@ class _MiniCard extends StatelessWidget {
                   Expanded(
                     child: product.photoUrl == null
                         ? const _NoPhoto()
-                        : CachedNetworkImage(
+                        : SafeNetworkImage(
                             imageUrl: product.photoUrl!,
                             fit: BoxFit.cover,
                             memCacheWidth: 300,
