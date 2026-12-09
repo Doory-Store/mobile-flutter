@@ -19,12 +19,17 @@ class ProductGridSliver extends StatelessWidget {
     this.showFavorites = false,
     this.showPurchasedBy = false,
     this.swipeImages = false,
+    this.showAddToCart = false,
     super.key,
   });
 
   final List<ProductCardModel> items;
   final bool showFavorites;
   final bool showPurchasedBy;
+
+  /// «إضافة إلى السلة» on every card (MD-23: categories listing, search
+  /// results, cart «مقترحات لك»).
+  final bool showAddToCart;
 
   /// In-card photo swiping (large grid cards).
   final bool swipeImages;
@@ -45,6 +50,7 @@ class ProductGridSliver extends StatelessWidget {
           scale,
           showFavorites: showFavorites,
           showPurchasedBy: showPurchasedBy,
+          showAddToCart: showAddToCart,
         );
         return SliverPadding(
           padding: const EdgeInsetsDirectional.fromSTEB(gap, 0, gap, 24),
@@ -62,6 +68,7 @@ class ProductGridSliver extends StatelessWidget {
                   product: item,
                   showFavorites: showFavorites,
                   showPurchasedBy: showPurchasedBy,
+                  showAddToCart: showAddToCart,
                 );
               }
               // Swipes with photos already on the device; no new request.
@@ -70,6 +77,7 @@ class ProductGridSliver extends StatelessWidget {
                   product: item,
                   showFavorites: showFavorites,
                   showPurchasedBy: showPurchasedBy,
+                  showAddToCart: showAddToCart,
                   swipeImages: true,
                   cachedGallery: ref.watch(cachedGalleryProvider(item.id)),
                 ),
@@ -586,8 +594,12 @@ class ListingChipBar extends StatelessWidget {
     required this.onFilter,
     required this.onPrice,
     required this.onCategory,
+    this.extraChips = const [],
     super.key,
   });
+
+  /// Extra chips after «السعر» / «الفئة» (the store page's shortcuts).
+  final List<Widget> extraChips;
 
   final ProductSort sort;
   final ListingFilters filters;
@@ -652,6 +664,10 @@ class ListingChipBar extends StatelessWidget {
                                     filters.categoryId != rootCategoryId,
                                 onTap: onCategory,
                               ),
+                            ],
+                            for (final chip in extraChips) ...[
+                              const SizedBox(width: 8),
+                              chip,
                             ],
                           ],
                         ),

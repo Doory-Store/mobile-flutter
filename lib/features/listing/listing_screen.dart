@@ -171,6 +171,7 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
         items: state.items,
         showFavorites: true,
         swipeImages: true,
+        showAddToCart: true,
       ),
       if (state.loadingMore)
         const SliverToBoxAdapter(

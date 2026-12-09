@@ -32,4 +32,14 @@ abstract final class CardStrings {
 
   /// «25 شخصاً أضافوه إلى المفضلة».
   static String favoritedBy(int count) => '$count شخصاً أضافوه إلى المفضلة';
+
+  // Card «إضافة إلى السلة» (MD-23, Trendyol listing strings).
+  static const addToCart = 'إضافة إلى السلة';
+  static const inCart = 'في السلة';
+  static const outOfStock = 'غير متوفر';
+  static const addedToCart = 'تمت الإضافة إلى السلة';
+  static const goToCart = 'الذهاب للسلة';
+  static const addToCartFailed = 'حدث خطأ عند إضافة المنتج إلى سلة المشتريات.';
+  static const addToCartUnsupported =
+      'غير مدعوم: هذا منتج تجريبي بلا خيار حقيقي، فلا يُضاف إلى السلة.';
 }

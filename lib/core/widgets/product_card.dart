@@ -1,9 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
+import '../../features/auth/account_gate.dart';
+import '../../features/product/card_add_to_cart_button.dart';
 import '../format/price_format.dart';
 import '../l10n/card_strings.dart';
 import '../l10n/doory_strings.dart';
@@ -13,6 +14,7 @@ import '../theme/doory_tokens.dart';
 import '../theme/doory_typography.dart';
 import 'card_image_carousel.dart';
 import 'chrome.dart';
+import 'safe_network_image.dart';
 
 /// Fixed proportions of [ProductCard], measured from the Trendyol captures
 /// (`trendyol-ref/screens/13-listing`, `02-home-scroll1`; 1080×2400 px):
@@ -86,18 +88,23 @@ abstract final class ProductCardMetrics {
     return minWidth.clamp(112.0, maxWidth).toDouble();
   }
 
+  /// [showAddToCart] adds the fixed «إضافة إلى السلة» block (32 dp button,
+  /// 4 above and 6 below; it does not scale with the text) so every card in
+  /// a grid row keeps the same height.
   static double cardHeight(
     double width,
     double textScale, {
     bool showFavorites = false,
     bool showPurchasedBy = false,
+    bool showAddToCart = false,
   }) =>
       width / imageAspect +
       textBlockHeight(
         textScale,
         showFavorites: showFavorites,
         showPurchasedBy: showPurchasedBy,
-      );
+      ) +
+      (showAddToCart ? cardAddToCartBlock : 0);
 }
 
 /// One 14 dp line of the text block, scaled with the text.
@@ -118,6 +125,7 @@ class ProductCard extends ConsumerWidget {
     this.showPurchasedBy = false,
     this.swipeImages = false,
     this.cachedGallery,
+    this.showAddToCart = false,
     super.key,
   });
 
@@ -137,6 +145,10 @@ class ProductCard extends ConsumerWidget {
 
   /// Favorites «مقترحات لك» only: «اشترى 20 شخصاً هذا المنتج» under the title.
   final bool showPurchasedBy;
+
+  /// Opt-in Trendyol «إضافة إلى السلة» pill under the price (MD-23): the
+  /// categories listing, search results and the cart's «مقترحات لك» only.
+  final bool showAddToCart;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -184,6 +196,11 @@ class ProductCard extends ConsumerWidget {
               ),
             ),
           ),
+          if (showAddToCart)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 6, 6),
+              child: CardAddToCartButton(product: product),
+            ),
         ],
       ),
     );
@@ -708,7 +725,7 @@ class _Photo extends StatelessWidget {
     if (url == null) {
       return Center(child: Icon(Icons.image_outlined, color: muted, size: 28));
     }
-    return CachedNetworkImage(
+    return SafeNetworkImage(
       imageUrl: url!,
       fit: BoxFit.contain,
       fadeInDuration: const Duration(milliseconds: 200),
@@ -731,11 +748,15 @@ class _FavoriteButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = DooryTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
-    // BACKEND: AVAILABLE `is_favorited` + POST/DELETE /favorites (auth).
-    // Not wired: favorites stay on the device until auth lands.
+    // BACKEND: AVAILABLE POST/DELETE /favorites (auth). Guests are sent to
+    // login first; the heart is saved for them after signing in.
     return IconButton(
       tooltip: saved ? DooryStrings.removeFavorite : DooryStrings.addFavorite,
-      onPressed: () => ref.read(favoritesProvider.notifier).toggle(product),
+      onPressed: () {
+        final pending = saved ? null : PendingFavorite(product);
+        if (!requireAccount(context, ref, then: pending)) return;
+        ref.read(favoritesProvider.notifier).toggle(product);
+      },
       icon: DecoratedBox(
         decoration: BoxDecoration(
           color: scheme.surface,
