@@ -14,9 +14,12 @@ import '../../core/widgets/chrome.dart';
 import '../../core/widgets/product_shelf.dart';
 import '../../core/widgets/social_proof_ticker.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../core/widgets/verified_seller_badge.dart';
+import '../../data/account/account_scope.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/commerce_models.dart';
+import '../auth/account_gate.dart';
 import '../search/browsing_history.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -59,7 +62,10 @@ class ProductScreen extends ConsumerStatefulWidget {
 class _ProductScreenState extends ConsumerState<ProductScreen> {
   int? _historyId;
   int? _optionId;
-  bool _scrolled = false;
+
+  /// True once the gallery has scrolled out under the top bar: the heart
+  /// and share icons then move from the floating gallery buttons into the bar.
+  bool _pastGallery = false;
   String? _city;
 
   ProductDetailModel? _product(RepoResult<ProductDetailModel>? result) {
@@ -80,9 +86,18 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   }
 
   Future<void> _toggleFavorite(ProductDetailModel product, bool saved) async {
-    // BACKEND: AVAILABLE POST /favorites, DELETE /favorites/{product_id} (auth; favorites stay on device for now)
+    // BACKEND: AVAILABLE POST /favorites, DELETE /favorites/{product_id} (auth; signed-in buyers only: guests go to login, then it is saved)
     // The detail payload knows the category and share link that a card lacks,
     // so the Favorites filters and «مشاركة» work without another call.
+    final pending = saved
+        ? null
+        : PendingFavorite(
+            product.toCard(),
+            categoryId: product.categoryId,
+            categoryName: product.categoryName,
+            shareUrl: product.shareUrl,
+          );
+    if (!requireAccount(context, ref, then: pending)) return;
     await ref
         .read(favoritesProvider.notifier)
         .toggle(
@@ -130,7 +145,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     if (product != null && _historyId != product.id) {
       // Saved once per opened product, after the frame (a provider cannot
       // change while building).
-      // BACKEND: AVAILABLE POST /products/{id}/view (not wired; history is local)
+      // The server records the view on this GET /products/{id} (signed in);
+      // no extra view call. BACKEND: AVAILABLE
       _historyId = product.id;
       final entry = HistoryEntry.fromDetail(product, tapped: widget.card);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -140,13 +156,17 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     final saved =
         product != null &&
         ref.watch(favoritesProvider).any((item) => item.id == product.id);
+    // The gallery is the first, full-width child of the page list, sized by
+    // its aspect ratio, so its height follows the screen width.
+    final galleryHeight =
+        MediaQuery.sizeOf(context).width / pdpGalleryAspectRatio;
 
     return Scaffold(
       backgroundColor: DooryColors.surfaceSubtle,
       appBar: _PdpTopBar(
         product: product,
         saved: saved,
-        showFavorite: _scrolled && product != null,
+        showActions: _pastGallery && product != null,
         onFavorite: product == null
             ? null
             : () => _toggleFavorite(product, saved),
@@ -192,8 +212,12 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
           return NotificationListener<ScrollNotification>(
             onNotification: (notification) {
               if (notification.depth == 0) {
-                final past = notification.metrics.pixels > 360;
-                if (past != _scrolled) setState(() => _scrolled = past);
+                final pastGallery =
+                    notification.metrics.pixels >= galleryHeight;
+                // Rebuild only when the threshold flips, not on every pixel.
+                if (pastGallery != _pastGallery) {
+                  setState(() => _pastGallery = pastGallery);
+                }
               }
               return false;
             },
@@ -202,6 +226,7 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
               child: _PdpBody(
                 product: product,
                 saved: saved,
+                actionsInBar: _pastGallery,
                 selected: _selected(product),
                 city: _city,
                 onFavorite: () => _toggleFavorite(product, saved),
@@ -220,14 +245,46 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
   const _PdpTopBar({
     required this.product,
     required this.saved,
-    required this.showFavorite,
+    required this.showActions,
     required this.onFavorite,
   });
 
   final ProductDetailModel? product;
   final bool saved;
-  final bool showFavorite;
+
+  /// Heart and share show in the bar only once the gallery (and its
+  /// floating buttons) has scrolled away, as on Trendyol.
+  final bool showActions;
   final VoidCallback? onFavorite;
+
+  static const _actionMotion = Duration(milliseconds: 220);
+
+  /// One bar slot that animates in/out with the gallery threshold. The slot's
+  /// width grows and shrinks with the animation, so the search pill eases
+  /// aside while the cart (pinned to the end edge) and the back button never
+  /// move. Hidden, the button leaves the tree.
+  static Widget _animatedSlot({required Widget? child, required String key}) {
+    return AnimatedSwitcher(
+      duration: _actionMotion,
+      reverseDuration: _actionMotion,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      transitionBuilder: (child, animation) => SizeTransition(
+        sizeFactor: animation,
+        axis: Axis.horizontal,
+        // Centred on both axes: keeps the icon on the cart's row.
+        alignment: Alignment.center,
+        child: FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.6, end: 1).animate(animation),
+            child: child,
+          ),
+        ),
+      ),
+      child: child ?? SizedBox.shrink(key: ValueKey('$key-slot')),
+    );
+  }
 
   @override
   Size get preferredSize => const Size.fromHeight(60);
@@ -243,9 +300,9 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
       leading: const BackButton(),
       title: _SearchPill(onTap: () => pushSearch(context)),
       actions: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
-          child: showFavorite
+        _animatedSlot(
+          key: 'pdp-bar-favorite',
+          child: showActions
               ? IconButton(
                   key: const ValueKey('pdp-bar-favorite'),
                   tooltip: saved
@@ -257,20 +314,25 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
                     color: saved ? DooryColors.primary : null,
                   ),
                 )
-              : const SizedBox.shrink(),
+              : null,
+        ),
+        _animatedSlot(
+          key: 'pdp-bar-share',
+          child: showActions
+              ? IconButton(
+                  key: const ValueKey('pdp-bar-share'),
+                  tooltip: PdpStrings.share,
+                  onPressed: () => showPdpShareSheet(
+                    context,
+                    url: product!.shareUrl,
+                    name: product!.name,
+                  ),
+                  icon: const Icon(Icons.share_outlined),
+                )
+              : null,
         ),
         IconButton(
-          tooltip: PdpStrings.share,
-          onPressed: product == null
-              ? null
-              : () => showPdpShareSheet(
-                  context,
-                  url: product!.shareUrl,
-                  name: product!.name,
-                ),
-          icon: const Icon(Icons.share_outlined),
-        ),
-        IconButton(
+          key: const ValueKey('pdp-bar-cart'),
           tooltip: PdpStrings.cart,
           onPressed: () => context.go('/cart'),
           icon: Badge(
@@ -364,6 +426,7 @@ class _PdpBody extends ConsumerWidget {
   const _PdpBody({
     required this.product,
     required this.saved,
+    required this.actionsInBar,
     required this.selected,
     required this.city,
     required this.onFavorite,
@@ -373,6 +436,7 @@ class _PdpBody extends ConsumerWidget {
 
   final ProductDetailModel product;
   final bool saved;
+  final bool actionsInBar;
   final ProductOptionModel? selected;
   final String? city;
   final VoidCallback onFavorite;
@@ -386,7 +450,12 @@ class _PdpBody extends ConsumerWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsetsDirectional.only(bottom: 16),
       children: [
-        _GalleryBlock(product: product, saved: saved, onFavorite: onFavorite),
+        _GalleryBlock(
+          product: product,
+          saved: saved,
+          actionsInBar: actionsInBar,
+          onFavorite: onFavorite,
+        ),
         const _SpecialCodeStrip(),
         _TitleBlock(product: product),
         _SellerBlock(product: product),
@@ -414,6 +483,8 @@ class _PdpBody extends ConsumerWidget {
           PdpExpandable(
             title: PdpStrings.descriptionTitle,
             initiallyExpanded: true,
+            // Starts open: keep the same chevron as the other rows.
+            turnArrowWhenOpen: false,
             child: PdpReadMore(text: description, trimLines: 4),
           ),
         _QuestionsBlock(sellerName: product.storeName),
@@ -438,11 +509,17 @@ class _GalleryBlock extends StatelessWidget {
   const _GalleryBlock({
     required this.product,
     required this.saved,
+    required this.actionsInBar,
     required this.onFavorite,
   });
 
   final ProductDetailModel product;
   final bool saved;
+
+  /// Once true the heart and share have moved into the top bar: the floating
+  /// buttons fade and shrink away (same timing as the bar icons) and stop
+  /// taking taps.
+  final bool actionsInBar;
   final VoidCallback onFavorite;
 
   @override
@@ -462,28 +539,63 @@ class _GalleryBlock extends StatelessWidget {
             end: 8,
             child: Column(
               children: [
-                PdpRoundButton(
-                  tooltip: saved
-                      ? DooryStrings.removeFavorite
-                      : DooryStrings.addFavorite,
-                  icon: saved ? Icons.favorite : Icons.favorite_border,
-                  color: saved ? DooryColors.primary : null,
-                  onTap: onFavorite,
+                _GalleryAction(
+                  hidden: actionsInBar,
+                  child: PdpRoundButton(
+                    key: const ValueKey('pdp-gallery-favorite'),
+                    tooltip: saved
+                        ? DooryStrings.removeFavorite
+                        : DooryStrings.addFavorite,
+                    icon: saved ? Icons.favorite : Icons.favorite_border,
+                    color: saved ? DooryColors.primary : null,
+                    onTap: onFavorite,
+                  ),
                 ),
                 const SizedBox(height: 8),
-                PdpRoundButton(
-                  tooltip: PdpStrings.share,
-                  icon: Icons.share_outlined,
-                  onTap: () => showPdpShareSheet(
-                    context,
-                    url: product.shareUrl,
-                    name: product.name,
+                _GalleryAction(
+                  hidden: actionsInBar,
+                  child: PdpRoundButton(
+                    key: const ValueKey('pdp-gallery-share'),
+                    tooltip: PdpStrings.share,
+                    icon: Icons.share_outlined,
+                    onTap: () => showPdpShareSheet(
+                      context,
+                      url: product.shareUrl,
+                      name: product.name,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A floating gallery button that fades and shrinks to 60% (and stops taking
+/// taps) while its twin animates into the top bar.
+class _GalleryAction extends StatelessWidget {
+  const _GalleryAction({required this.hidden, required this.child});
+
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: hidden,
+      child: AnimatedOpacity(
+        opacity: hidden ? 0 : 1,
+        duration: _PdpTopBar._actionMotion,
+        curve: Curves.easeOut,
+        child: AnimatedScale(
+          scale: hidden ? 0.6 : 1,
+          duration: _PdpTopBar._actionMotion,
+          curve: Curves.easeOut,
+          child: child,
+        ),
       ),
     );
   }
@@ -525,7 +637,7 @@ class _SpecialCodeStrip extends StatelessWidget {
                       .copyWith(color: DooryColors.textOnStrong),
                 ),
               ),
-              const Icon(Icons.chevron_left, color: DooryColors.textOnStrong),
+              const PdpRowChevron(color: DooryColors.textOnStrong),
             ],
           ),
         ),
@@ -602,7 +714,7 @@ class _TitleBlock extends ConsumerWidget {
                         style: DooryTypography.label(context),
                       ),
                     ),
-                    const Icon(Icons.chevron_left, size: 18),
+                    const PdpRowChevron(size: 18),
                   ],
                 ),
               ),
@@ -864,7 +976,7 @@ class _CampaignsBlock extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_left),
+                      const PdpRowChevron(),
                     ],
                   ),
                 ),
@@ -1032,7 +1144,7 @@ class _SellerBlock extends ConsumerWidget {
                       ),
                       if (product.storeVerified != false) ...[
                         const SizedBox(width: 4),
-                        _VerifiedSellerBadge(
+                        VerifiedSellerBadge(
                           sample: product.storeVerified == null,
                         ),
                       ],
@@ -1064,7 +1176,7 @@ class _SellerBlock extends ConsumerWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // BACKEND: AVAILABLE POST/DELETE /stores/{slug}/follow (auth; follow kept on device)
+              // BACKEND: AVAILABLE POST/DELETE /stores/{slug}/follow (auth; signed-in buyers only: guests go to login, then it is followed)
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: following
@@ -1076,13 +1188,19 @@ class _SellerBlock extends ConsumerWidget {
                   minimumSize: const Size(72, 36),
                 ),
                 onPressed: () async {
+                  final pending = following ? null : PendingFollow(followKey);
+                  if (!requireAccount(context, ref, then: pending)) return;
                   final now = await ref
                       .read(localIdSetProvider(followedStoresKey).notifier)
                       .toggle(followKey);
                   if (context.mounted) {
                     showToast(
                       context,
-                      now ? PdpStrings.followedOnDevice : PdpStrings.unfollowed,
+                      now
+                          ? (ref.read(accountUserIdProvider) != null
+                                ? ShopStrings.followed
+                                : PdpStrings.followedOnDevice)
+                          : PdpStrings.unfollowed,
                     );
                   }
                 },
@@ -1108,33 +1226,6 @@ class _SellerBlock extends ConsumerWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Verified-seller tick next to the store name (Trendyol style). Red while
-/// it is a sample: the API has no store verified flag yet.
-// BACKEND: MISSING store verified flag on GET /products/{id} → store and
-// GET /stores/{slug} (only brand_verified exists).
-class _VerifiedSellerBadge extends StatelessWidget {
-  const _VerifiedSellerBadge({required this.sample});
-
-  final bool sample;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = sample ? DooryColors.backendMissing : DooryColors.primary;
-    return Semantics(
-      label: PdpStrings.verifiedSeller,
-      child: Tooltip(
-        message: PdpStrings.verifiedSeller,
-        child: Icon(
-          Icons.verified,
-          key: const ValueKey('pdp-seller-verified'),
-          size: 16,
-          color: color,
-        ),
       ),
     );
   }
@@ -1388,24 +1479,35 @@ class _MoreBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return PdpBlock(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-      child: Column(
-        children: [
-          if (product.storeSlug != null)
+      // ListTile inks need a Material between them and PdpBlock's colour.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            if (product.storeSlug != null)
+              ListTile(
+                // Same end inset as the other rows (M3 ListTile defaults to 24).
+                contentPadding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: pdpRowSideInset,
+                ),
+                leading: const Icon(Icons.storefront_outlined),
+                title: const Text(PdpStrings.viewStore),
+                trailing: const PdpRowChevron(),
+                onTap: () => pushStore(context, product.storeSlug!),
+              ),
             ListTile(
-              leading: const Icon(Icons.storefront_outlined),
-              title: const Text(PdpStrings.viewStore),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => pushStore(context, product.storeSlug!),
+              contentPadding: const EdgeInsetsDirectional.symmetric(
+                horizontal: pdpRowSideInset,
+              ),
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text(ShopStrings.reportListing),
+              trailing: const PdpRowChevron(),
+              // BACKEND: AVAILABLE POST /abuse-reports (auth; not wired)
+              onTap: () =>
+                  showNotWired(context, feature: ShopStrings.reportFeature),
             ),
-          ListTile(
-            leading: const Icon(Icons.flag_outlined),
-            title: const Text(ShopStrings.reportListing),
-            trailing: const Icon(Icons.chevron_left),
-            // BACKEND: AVAILABLE POST /abuse-reports (auth; not wired)
-            onTap: () =>
-                showNotWired(context, feature: ShopStrings.reportFeature),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

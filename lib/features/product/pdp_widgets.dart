@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/pdp_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// White full-bleed block separated by a thin grey gap, as on Trendyol's PDP.
 class PdpBlock extends StatelessWidget {
@@ -83,11 +83,7 @@ class PdpHeader extends StatelessWidget {
                     style: DooryTypography.labelStrong(context)
                         .copyWith(color: DooryColors.primary),
                   ),
-                  const Icon(
-                    Icons.chevron_left,
-                    size: 18,
-                    color: DooryColors.primary,
-                  ),
+                  const PdpRowChevron(size: 18, color: DooryColors.primary),
                 ],
               ),
             ),
@@ -97,7 +93,72 @@ class PdpHeader extends StatelessWidget {
   }
 }
 
+/// The disclosure chevron of every PDP row. `chevron_right` mirrors itself
+/// in RTL (`matchTextDirection`), so Arabic shows «<», pointing to the row's
+/// end. No extra flip anywhere: one source, so the rows cannot drift apart.
+const pdpRowChevronIcon = Icons.chevron_right;
+
+/// Start and end inset of every PDP row (the chevron's end edge).
+const pdpRowSideInset = 16.0;
+
+/// Insets of a one-line PDP row (free return, expandable headers).
+const pdpRowPadding = EdgeInsetsDirectional.fromSTEB(
+  pdpRowSideInset,
+  14,
+  pdpRowSideInset,
+  14,
+);
+
+/// [pdpRowChevronIcon] at the default 24 dp unless a smaller [size] is set.
+class PdpRowChevron extends StatelessWidget {
+  const PdpRowChevron({this.color, this.size, super.key});
+
+  final Color? color;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) =>
+      Icon(pdpRowChevronIcon, size: size, color: color);
+}
+
+/// The one row layout shared by the shipping, commitments and free-return
+/// rows and the expandable headers («الميزات», «وصف المنتج»): optional
+/// [leading], the [title] filling the row, [trailing] extras, then the
+/// [chevron] as the last child, so every chevron ends on the same edge.
+class PdpRowLine extends StatelessWidget {
+  const PdpRowLine({
+    required this.title,
+    this.leading,
+    this.leadingGap = 8,
+    this.trailing = const <Widget>[],
+    this.chevron = const PdpRowChevron(),
+    super.key,
+  });
+
+  final Widget title;
+  final Widget? leading;
+  final double leadingGap;
+  final List<Widget> trailing;
+  final Widget chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        if (leading != null) ...[leading!, SizedBox(width: leadingGap)],
+        Expanded(child: title),
+        ...trailing,
+        chevron,
+      ],
+    );
+  }
+}
+
 /// A row that expands and collapses in place (no navigation).
+///
+/// The header is a [PdpRowLine] in [pdpRowPadding], the same widget and
+/// insets as the free-return row, so its [PdpRowChevron] lines up with the
+/// other rows' chevrons on the end (left in RTL) edge.
 class PdpExpandable extends StatefulWidget {
   const PdpExpandable({
     required this.title,
@@ -106,6 +167,7 @@ class PdpExpandable extends StatefulWidget {
     this.summary,
     this.initiallyExpanded = false,
     this.trailing,
+    this.turnArrowWhenOpen = true,
     super.key,
   });
 
@@ -115,6 +177,10 @@ class PdpExpandable extends StatefulWidget {
   final Widget child;
   final bool initiallyExpanded;
   final Widget? trailing;
+
+  /// Open rows turn the chevron to point down. Off for a row that starts
+  /// open and should look like the other rows (the description).
+  final bool turnArrowWhenOpen;
 
   @override
   State<PdpExpandable> createState() => _PdpExpandableState();
@@ -126,6 +192,10 @@ class _PdpExpandableState extends State<PdpExpandable> {
   @override
   Widget build(BuildContext context) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    // A quarter turn makes the «<» (RTL) or «>» (LTR) chevron point down:
+    // counter-clockwise in RTL, clockwise in LTR.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final openTurns = widget.turnArrowWhenOpen ? (rtl ? -0.25 : 0.25) : 0.0;
     return PdpBlock(
       padding: EdgeInsetsDirectional.zero,
       child: Column(
@@ -137,50 +207,48 @@ class _PdpExpandableState extends State<PdpExpandable> {
             child: InkWell(
               onTap: () => setState(() => _open = !_open),
               child: Padding(
-                // The arrow glyph sits 6 dp inside its 24 dp box, so a 10 dp
-                // end inset puts it flush with the 16 dp content edge (the
-                // left edge in RTL), like Trendyol.
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 10, 14),
-                child: Row(
-                  children: [
-                    if (widget.leading != null) ...[
-                      Icon(
-                        widget.leading,
-                        size: 20,
-                        color: DooryColors.primary,
+                padding: pdpRowPadding,
+                child: PdpRowLine(
+                  leading: widget.leading == null
+                      ? null
+                      : Icon(
+                          widget.leading,
+                          size: 20,
+                          color: DooryColors.primary,
+                        ),
+                  leadingGap: 10,
+                  title: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DooryTypography.section(context),
+                        ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: !_open && widget.summary != null
+                            ? Text(
+                                widget.summary!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DooryTypography.label(context),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ],
-                    Flexible(
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DooryTypography.section(context),
-                      ),
+                  ),
+                  trailing: [?widget.trailing],
+                  chevron: AnimatedRotation(
+                    turns: _open ? openTurns : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: PdpRowChevron(
+                      key: const ValueKey('pdp-expand-arrow'),
+                      color: muted,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: !_open && widget.summary != null
-                          ? Text(
-                              widget.summary!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DooryTypography.label(context),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    ?widget.trailing,
-                    AnimatedRotation(
-                      turns: _open ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: Icon(
-                        Icons.keyboard_arrow_down,
-                        key: const ValueKey('pdp-expand-arrow'),
-                        color: muted,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -267,6 +335,10 @@ class _PdpReadMoreState extends State<PdpReadMore> {
   }
 }
 
+/// Width ÷ height of the product gallery. The page reads it to know when
+/// the gallery has scrolled away (share moves into the top bar).
+const double pdpGalleryAspectRatio = 4 / 5;
+
 /// Tall photo pager with page dots, a «1/5» counter, and room for overlays.
 /// Tapping a photo opens [showPdpFullscreenGallery].
 class PdpGallery extends StatefulWidget {
@@ -300,7 +372,7 @@ class _PdpGalleryState extends State<PdpGallery> {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final urls = widget.urls;
     return AspectRatio(
-      aspectRatio: 4 / 5,
+      aspectRatio: pdpGalleryAspectRatio,
       child: ColoredBox(
         color: DooryColors.surface,
         child: Stack(
@@ -326,7 +398,7 @@ class _PdpGalleryState extends State<PdpGallery> {
                         _controller.jumpToPage(landed);
                       }
                     },
-                    child: CachedNetworkImage(
+                    child: SafeNetworkImage(
                       imageUrl: urls[index],
                       fit: BoxFit.contain,
                       memCacheWidth: 900,
@@ -510,7 +582,7 @@ class _FullscreenGalleryState extends State<_FullscreenGallery> {
                   minScale: 1,
                   maxScale: 4,
                   child: Center(
-                    child: CachedNetworkImage(
+                    child: SafeNetworkImage(
                       imageUrl: urls[index],
                       fit: BoxFit.contain,
                       errorWidget: (context, url, error) => const Icon(
@@ -554,7 +626,7 @@ class _FullscreenGalleryState extends State<_FullscreenGallery> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CachedNetworkImage(
+                      child: SafeNetworkImage(
                         imageUrl: urls[index],
                         fit: BoxFit.cover,
                         memCacheWidth: 160,

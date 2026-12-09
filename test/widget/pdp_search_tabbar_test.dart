@@ -69,13 +69,58 @@ Widget _host(SharedPreferences prefs, FakeTransport transport, Widget home) {
   );
 }
 
-FakeTransport _pdpTransport({Map<String, dynamic>? store}) =>
-    FakeTransport((path, query) async {
-      if (path == '/products/7') {
-        return {..._product(), 'store': ?store};
-      }
-      throw const ApiException(ApiFailureKind.notFound, 'no');
-    });
+FakeTransport _pdpTransport({
+  Map<String, dynamic>? store,
+  String? description,
+}) => FakeTransport((path, query) async {
+  if (path == '/products/7') {
+    return {..._product(), 'store': ?store, 'description': ?description};
+  }
+  throw const ApiException(ApiFailureKind.notFound, 'no');
+});
+
+/// A real-length description: several paragraphs, as the API sends it.
+const _longDescription =
+    'زيت زيتون بكر ممتاز من موسم هذا العام، معصور على البارد خلال 24 ساعة '
+    'من القطاف في معاصر ريف حمص.\n\n'
+    'المواصفات: حموضة أقل من 0.5٪، لون أخضر ذهبي، طعم فاكهي مع لمسة مرارة '
+    'خفيفة تدل على الجودة.\n\n'
+    'طريقة الحفظ: يحفظ في مكان بارد ومظلم بعيداً عن الحرارة وأشعة الشمس، '
+    'ويستهلك خلال 18 شهراً من تاريخ التعبئة.\n\n'
+    'العبوة: زجاج داكن محكم الإغلاق يحافظ على النكهة والفوائد الغذائية. '
+    'مناسب للسلطات والمقبلات والطبخ على حرارة متوسطة.';
+
+Finder _pdpScrollable() => find
+    .descendant(
+      of: find.byType(ProductScreen),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable &&
+            widget.axisDirection != AxisDirection.left &&
+            widget.axisDirection != AxisDirection.right,
+      ),
+    )
+    .first;
+
+/// The global rect of the glyph an [Icon] actually paints: its RichText's
+/// render box through every transform above it (incl. the RTL mirror).
+Rect _glyphRect(WidgetTester tester, Finder icon) {
+  final box = tester.renderObject<RenderBox>(
+    find.descendant(of: icon, matching: find.byType(RichText)),
+  );
+  return MatrixUtils.transformRect(
+    box.getTransformTo(null),
+    Offset.zero & box.size,
+  );
+}
+
+/// True when the glyph is painted flipped horizontally (an RTL mirror).
+bool _mirrored(WidgetTester tester, Finder icon) {
+  final box = tester.renderObject<RenderBox>(
+    find.descendant(of: icon, matching: find.byType(RichText)),
+  );
+  return box.getTransformTo(null).storage[0] < 0;
+}
 
 Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   final pdpScroll = find
@@ -372,7 +417,109 @@ void main() {
       expect(text.style?.color, DooryColors.backendMissing);
     });
 
-    testWidgets('description arrow sits flush with the end (left) edge', (
+    testWidgets('every row chevron is chevron_right (shown «<» in RTL)', (
+      tester,
+    ) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(
+          prefs,
+          _pdpTransport(description: _longDescription),
+          const ProductScreen(ref: '7-zayt'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scrollable = _pdpScrollable();
+      var seen = 0;
+      for (var i = 0; i < 60; i++) {
+        expect(find.byIcon(Icons.chevron_left), findsNothing);
+        seen += find.byIcon(Icons.chevron_right).evaluate().length;
+        final position = tester.state<ScrollableState>(scrollable).position;
+        if (position.extentAfter <= 0) break;
+        await tester.drag(scrollable, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(seen, greaterThan(5));
+      expect(pdpRowChevronIcon, Icons.chevron_right);
+      expect(pdpRowChevronIcon.matchTextDirection, isTrue);
+    });
+
+    testWidgets('description chevron: same glyph rect as free return and '
+        'shipping (long real description)', (tester) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(
+          prefs,
+          _pdpTransport(description: _longDescription),
+          const ProductScreen(ref: '7-zayt'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder chevronOfRow(String title) => find
+          .descendant(
+            of: find
+                .ancestor(
+                  of: find.text(title),
+                  matching: find.byType(PdpRowLine),
+                )
+                .first,
+            matching: find.byIcon(pdpRowChevronIcon),
+          )
+          .first;
+
+      await _scrollTo(tester, find.text(PdpStrings.shippingTitle));
+      final shipping = _glyphRect(
+        tester,
+        chevronOfRow(PdpStrings.shippingTitle),
+      );
+      await _scrollTo(tester, find.text(PdpStrings.freeReturn));
+      final freeReturn = _glyphRect(
+        tester,
+        chevronOfRow(PdpStrings.freeReturn),
+      );
+      expect(_mirrored(tester, chevronOfRow(PdpStrings.freeReturn)), isTrue);
+
+      final title = find.text(PdpStrings.descriptionTitle);
+      await _scrollTo(tester, title);
+      final section = find.ancestor(
+        of: title,
+        matching: find.byType(PdpExpandable),
+      );
+      final arrow = find.descendant(
+        of: find.descendant(
+          of: section,
+          matching: find.byKey(const ValueKey('pdp-expand-arrow')),
+        ),
+        matching: find.byType(Icon),
+      );
+      expect(arrow, findsOneWidget);
+      expect(tester.widget<Icon>(arrow).icon, Icons.chevron_right);
+      // The long description is really on screen (the real build path).
+      expect(
+        find.descendant(of: section, matching: find.byType(PdpReadMore)),
+        findsOneWidget,
+      );
+      final description = _glyphRect(tester, arrow);
+
+      // The glyph is drawn mirrored (RTL): «<».
+      expect(_mirrored(tester, arrow), isTrue);
+      // Same global left edge and size as the other rows' rendered glyphs.
+      for (final other in [shipping, freeReturn]) {
+        expect(description.left, moreOrLessEquals(other.left, epsilon: 0.01));
+        expect(description.width, moreOrLessEquals(other.width, epsilon: 0.01));
+      }
+      expect(description.left, moreOrLessEquals(pdpRowSideInset));
+      // The description starts open but is not turned.
+      final rotation = tester.widget<AnimatedRotation>(
+        find.ancestor(of: arrow, matching: find.byType(AnimatedRotation)),
+      );
+      expect(rotation.turns, 0);
+    });
+
+    testWidgets('features row: same chevron, turns to point down when open', (
       tester,
     ) async {
       await _phone(tester);
@@ -381,35 +528,29 @@ void main() {
         _host(prefs, _pdpTransport(), const ProductScreen(ref: '7-zayt')),
       );
       await tester.pumpAndSettle();
+      final title = find.text(PdpStrings.featuresTitle);
+      await _scrollTo(tester, title);
       final section = find.ancestor(
-        of: find.text(PdpStrings.descriptionTitle),
+        of: title,
         matching: find.byType(PdpExpandable),
       );
-      await _scrollTo(tester, find.text(PdpStrings.descriptionTitle));
       final arrow = find.descendant(
-        of: section,
-        matching: find.byKey(const ValueKey('pdp-expand-arrow')),
+        of: find.descendant(
+          of: section,
+          matching: find.byKey(const ValueKey('pdp-expand-arrow')),
+        ),
+        matching: find.byType(Icon),
       );
-      expect(arrow, findsOneWidget);
-      // Measure the unrotated box (the open arrow is turned 180°).
-      final arrowBox = find.ancestor(
-        of: arrow,
-        matching: find.byType(AnimatedRotation),
+      AnimatedRotation rotation() => tester.widget<AnimatedRotation>(
+        find.ancestor(of: arrow, matching: find.byType(AnimatedRotation)),
       );
-      final body = find.descendant(
-        of: section,
-        matching: find.byType(PdpReadMore),
-      );
-      // RTL: the end edge is the left. The glyph is inset 6 dp in its 24 dp
-      // box, so its visible edge lines up with the description text.
-      expect(
-        tester.getTopLeft(arrowBox).dx + 6,
-        moreOrLessEquals(tester.getTopLeft(body).dx, epsilon: 0.5),
-      );
-      expect(
-        tester.getTopLeft(arrowBox).dx,
-        lessThan(tester.getTopLeft(find.text(PdpStrings.descriptionTitle)).dx),
-      );
+      expect(tester.widget<Icon>(arrow).icon, Icons.chevron_right);
+      expect(_glyphRect(tester, arrow).left, moreOrLessEquals(pdpRowSideInset));
+      expect(rotation().turns, 0);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      // RTL: «<» turns a quarter counter-clockwise to point down.
+      expect(rotation().turns, -0.25);
     });
   });
 

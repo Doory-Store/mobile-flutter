@@ -52,27 +52,22 @@ class _ShippingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
+      padding: pdpRowPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.inventory_2_outlined,
-                size: 20,
-                color: DooryColors.success,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  PdpStrings.shippingTitle,
-                  style: _strong(context, color: DooryColors.success),
-                ),
-              ),
-              const DemoLabel(),
-              const Icon(Icons.chevron_left, color: DooryColors.success),
-            ],
+          PdpRowLine(
+            leading: const Icon(
+              Icons.inventory_2_outlined,
+              size: 20,
+              color: DooryColors.success,
+            ),
+            title: Text(
+              PdpStrings.shippingTitle,
+              style: _strong(context, color: DooryColors.success),
+            ),
+            trailing: const [DemoLabel()],
+            chevron: const PdpRowChevron(color: DooryColors.success),
           ),
           const SizedBox(height: 4),
           // BACKEND: MISSING delivery partners per product/city
@@ -124,11 +119,7 @@ class _PaymentChips extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.chevron_left,
-                    size: 12,
-                    color: DooryColors.textPrimary,
-                  ),
+                  const PdpRowChevron(size: 12, color: DooryColors.textPrimary),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -155,26 +146,26 @@ class _CommitmentsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     // BACKEND: MISSING Doory commitments copy (no API field).
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 12),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        pdpRowSideInset,
+        10,
+        pdpRowSideInset,
+        12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.verified_user_outlined,
-                size: 20,
-                color: DooryColors.success,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  PdpStrings.commitmentsTitle,
-                  style: _strong(context, color: DooryColors.success),
-                ),
-              ),
-              const Icon(Icons.chevron_left, color: DooryColors.success),
-            ],
+          PdpRowLine(
+            leading: const Icon(
+              Icons.verified_user_outlined,
+              size: 20,
+              color: DooryColors.success,
+            ),
+            title: Text(
+              PdpStrings.commitmentsTitle,
+              style: _strong(context, color: DooryColors.success),
+            ),
+            chevron: const PdpRowChevron(color: DooryColors.success),
           ),
           const SizedBox(height: 10),
           Row(
@@ -262,31 +253,31 @@ class _ReturnRow extends StatelessWidget {
     return InkWell(
       onTap: () => showPdpReturnSheet(context),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.assignment_return_outlined,
-              size: 20,
-              color: DooryColors.success,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              PdpStrings.freeReturn,
-              style: _strong(context, color: DooryColors.success),
-            ),
-            const SizedBox(width: 8),
-            // BACKEND: MISSING per-store return policy
-            Expanded(
-              child: Text(
-                PdpMock.returnSummary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: _body(context, color: DooryColors.backendMissing),
+        padding: pdpRowPadding,
+        child: PdpRowLine(
+          leading: const Icon(
+            Icons.assignment_return_outlined,
+            size: 20,
+            color: DooryColors.success,
+          ),
+          title: Row(
+            children: [
+              Text(
+                PdpStrings.freeReturn,
+                style: _strong(context, color: DooryColors.success),
               ),
-            ),
-            const Icon(Icons.chevron_left),
-          ],
+              const SizedBox(width: 8),
+              // BACKEND: MISSING per-store return policy
+              Expanded(
+                child: Text(
+                  PdpMock.returnSummary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: _body(context, color: DooryColors.backendMissing),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -309,7 +300,8 @@ Future<void> toggleStockWatch(
   }
 }
 
-/// Price-drop and back-in-stock alerts, kept on the device.
+/// Price-drop and back-in-stock alerts: the account's when signed in, on the
+/// device for a guest.
 class PdpAlertsCard extends ConsumerWidget {
   const PdpAlertsCard({required this.productId, super.key});
 
@@ -325,7 +317,8 @@ class PdpAlertsCard extends ConsumerWidget {
       child: Column(
         children: [
           // BACKEND: AVAILABLE POST /product-watches {product_id, price_drop}
-          // (auth). Watch flags are not on GET /products/{id}. On-device only.
+          // (auth). Signed in: the account watch (AccountListsController); guest:
+          // on this device. Watch flags are not on GET /products/{id}.
           _PdpAlertRow(
             icon: Icons.trending_down,
             title: PdpStrings.priceDropAlert,
@@ -341,7 +334,8 @@ class PdpAlertsCard extends ConsumerWidget {
           ),
           const PdpSectionDivider(),
           // BACKEND: AVAILABLE POST /product-watches {product_id, back_in_stock}
-          // (auth). Watch flags are not on GET /products/{id}. On-device only.
+          // (auth). Signed in: the account watch (AccountListsController); guest:
+          // on this device. Watch flags are not on GET /products/{id}.
           _PdpAlertRow(
             icon: Icons.notifications_active_outlined,
             title: PdpStrings.backInStockAlert,
