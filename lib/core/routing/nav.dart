@@ -42,6 +42,22 @@ void goCategoryBrowse(BuildContext context, String slug) {
   context.go('/categories/browse?root=${Uri.encodeQueryComponent(slug)}');
 }
 
+/// «تسوق حسب الماركة» → one brand's listing (`GET /products?brand_id=`).
+void pushBrand(BuildContext context, int id, {String? name}) {
+  final prefix = currentTabPrefix(context);
+  final uri = Uri(
+    path: '$prefix/b/$id',
+    queryParameters: name == null || name.isEmpty ? null : {'name': name},
+  );
+  context.push(uri.toString());
+}
+
+/// «تسوق حسب الماركة» «عرض الكل» → every brand (`GET /brands`).
+void pushBrands(BuildContext context) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/brands');
+}
+
 void pushHistory(BuildContext context) {
   final prefix = currentTabPrefix(context);
   context.push('$prefix/history');
@@ -70,6 +86,12 @@ void pushSimilar(
 void pushStore(BuildContext context, String slug) {
   final prefix = currentTabPrefix(context);
   context.push('$prefix/s/$slug');
+}
+
+/// The store's full review list («تعليقات المنتج»).
+void pushStoreReviews(BuildContext context, String slug) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/s/$slug/reviews');
 }
 
 void pushCollection(BuildContext context, HomeCollection collection) {

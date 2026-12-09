@@ -40,7 +40,7 @@ class ProductShelf extends StatelessWidget {
                   ),
                   if (sample) const DemoLabel(),
                   const SizedBox(width: 8),
-                  _ViewAll(onPressed: onViewAll),
+                  ShelfViewAllButton(onPressed: onViewAll),
                 ],
               ),
             ),
@@ -79,8 +79,9 @@ class ProductShelf extends StatelessWidget {
   }
 }
 
-class _ViewAll extends StatelessWidget {
-  const _ViewAll({required this.onPressed});
+/// The shelf header's «عرض الكل» (also used by the store page sections).
+class ShelfViewAllButton extends StatelessWidget {
+  const ShelfViewAllButton({required this.onPressed, super.key});
 
   final VoidCallback? onPressed;
 

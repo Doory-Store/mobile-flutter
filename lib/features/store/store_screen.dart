@@ -3,25 +3,32 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/format/date_format.dart';
 import '../../core/l10n/doory_strings.dart';
+import '../../core/l10n/pdp_strings.dart';
 import '../../core/l10n/shop_strings.dart';
+import '../../core/l10n/store_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_tokens.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../core/widgets/verified_seller_badge.dart';
+import '../../data/account/account_scope.dart';
 import '../../data/mock/mock_fixtures.dart';
 import '../../data/models/catalog_models.dart';
-import '../../data/models/commerce_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
-import '../account/account_providers.dart';
 import '../account/local_preferences.dart';
-import '../listing/catalog_widgets.dart';
+import '../auth/account_gate.dart';
+import 'store_feed.dart';
+import 'store_home_tab.dart';
+import 'store_products_tab.dart';
+import 'store_reviews.dart';
 
-/// Store profile. Name, area, description, and products come from the live
-/// `GET /stores/{slug}`; follow state and reviews are sample data.
+/// Store profile, Trendyol-style: the store card (Follow on the name line,
+/// in-store search, share) and the tabs «الصفحة الرئيسية» / «المنتجات» /
+/// «التعليقات». Store, products and reviews come from the live API; pieces
+/// the server does not send are red samples (see each section).
 class StoreScreen extends ConsumerWidget {
   const StoreScreen({required this.slug, super.key});
 
@@ -91,104 +98,130 @@ class _StoreBody extends ConsumerStatefulWidget {
   ConsumerState<_StoreBody> createState() => _StoreBodyState();
 }
 
-enum _LocalSort { newest, priceAsc, priceDesc }
+class _StoreBodyState extends ConsumerState<_StoreBody>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late StoreProductsFeed _homeFeed;
+  late StoreProductsFeed _productsFeed;
+  final _search = TextEditingController();
 
-class _StoreBodyState extends ConsumerState<_StoreBody> {
-  _LocalSort _sort = _LocalSort.newest;
+  @override
+  void initState() {
+    super.initState();
+    _createFeeds();
+  }
 
-  List<ProductCardModel> get _sorted {
-    final items = [...widget.store.products];
-    int price(ProductCardModel p, int fallback) => p.priceSyp ?? fallback;
-    switch (_sort) {
-      case _LocalSort.newest:
-        break;
-      case _LocalSort.priceAsc:
-        items.sort((a, b) => price(a, 1 << 40).compareTo(price(b, 1 << 40)));
-      case _LocalSort.priceDesc:
-        items.sort((a, b) => price(b, -1).compareTo(price(a, -1)));
+  void _createFeeds() {
+    StoreProductsFeed feed() => StoreProductsFeed(
+      store: widget.store,
+      catalog: ref.read(catalogRepositoryProvider),
+      search: ref.read(searchRepositoryProvider),
+    );
+    _homeFeed = feed();
+    _productsFeed = feed();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StoreBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.store, widget.store)) {
+      // Reloaded store (for example another account): start the lists over.
+      final query = _productsFeed.query;
+      _homeFeed.dispose();
+      _productsFeed.dispose();
+      _createFeeds();
+      if (!query.isDefault) _productsFeed.setQuery(query);
     }
-    return items;
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _homeFeed.dispose();
+    _productsFeed.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _openProducts() => _tabs.animateTo(1);
+
+  void _submitSearch(String raw) {
+    final q = raw.trim();
+    if (q.isEmpty) {
+      _clearSearch();
+      return;
+    }
+    if (widget.store.id == null) {
+      showToast(context, StoreStrings.searchNeedsId);
+      return;
+    }
+    // BACKEND: AVAILABLE GET /search?q&store={id} (this store's products).
+    _productsFeed.setQuery(_productsFeed.query.copyWith(q: q));
+    _openProducts();
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    if (_productsFeed.query.isSearch) {
+      _productsFeed.setQuery(_productsFeed.query.copyWith(clearSearch: true));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    return DefaultTabController(
-      length: 3,
-      child: NestedScrollView(
-        headerSliverBuilder: (context, inner) => [
-          SliverToBoxAdapter(child: _Header(store: store)),
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _TabsDelegate(
-              const TabBar(
-                tabs: [
-                  Tab(text: ShopStrings.products),
-                  Tab(text: ShopStrings.reviews),
-                  Tab(text: ShopStrings.aboutStore),
-                ],
-              ),
-            ),
-          ),
-        ],
-        body: TabBarView(
-          children: [
-            _productsTab(context),
-            _ReviewsTab(slug: store.slug),
-            _AboutTab(store: store),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _productsTab(BuildContext context) {
-    final items = _sorted;
-    if (items.isEmpty) {
-      return const EmptyState(
-        icon: Icons.inventory_2_outlined,
-        title: ShopStrings.storeNoProducts,
-      );
-    }
-    return CustomScrollView(
-      slivers: [
+    return NestedScrollView(
+      headerSliverBuilder: (context, inner) => [
         SliverToBoxAdapter(
-          child: SizedBox(
-            height: 56,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
-              children: [
-                for (final (sort, label) in [
-                  (_LocalSort.newest, DooryStrings.sortNewest),
-                  (_LocalSort.priceAsc, DooryStrings.sortPriceAsc),
-                  (_LocalSort.priceDesc, DooryStrings.sortPriceDesc),
-                ])
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8),
-                    child: ChoiceChip(
-                      label: Text(label),
-                      selected: _sort == sort,
-                      onSelected: (_) => setState(() => _sort = sort),
-                    ),
-                  ),
+          child: _Header(
+            store: store,
+            search: _search,
+            onSearch: _submitSearch,
+          ),
+        ),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _TabsDelegate(
+            TabBar(
+              key: const ValueKey('store-tabs'),
+              controller: _tabs,
+              labelColor: DooryColors.primary,
+              unselectedLabelColor: DooryColors.textSecondary,
+              indicatorColor: DooryColors.primary,
+              indicatorSize: TabBarIndicatorSize.tab,
+              labelStyle: DooryTypography.labelStrong(context),
+              unselectedLabelStyle: DooryTypography.label(context),
+              tabs: const [
+                Tab(text: StoreStrings.tabHome),
+                Tab(text: StoreStrings.tabProducts),
+                Tab(text: StoreStrings.tabReviews),
               ],
             ),
           ),
         ),
-        ProductGridSliver(items: items, swipeImages: true),
       ],
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          StoreHomeTab(store: store, feed: _homeFeed, onShopAll: _openProducts),
+          StoreProductsTab(feed: _productsFeed, onClearSearch: _clearSearch),
+          StoreReviewsTab(store: store),
+        ],
+      ),
     );
   }
 }
 
 class _Header extends ConsumerWidget {
-  const _Header({required this.store});
+  const _Header({
+    required this.store,
+    required this.search,
+    required this.onSearch,
+  });
 
   final StoreModel store;
+  final TextEditingController search;
+  final ValueChanged<String> onSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -197,9 +230,16 @@ class _Header extends ConsumerWidget {
         .watch(localIdSetProvider(followedStoresKey))
         .contains(store.slug);
     final name = store.name ?? store.slug;
+    final space = tokens.space;
     return Container(
       color: tokens.primarySubtle,
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 12),
+      // Same 16dp side gutter as the tabs and the section headers below.
+      padding: EdgeInsetsDirectional.fromSTEB(
+        space.gutter,
+        space.s16,
+        space.gutter,
+        space.s12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -208,12 +248,15 @@ class _Header extends ConsumerWidget {
               alignment: AlignmentDirectional.centerStart,
               child: DemoLabel(),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: space.s8),
           ],
+          // Logo · name group · Follow (+ count), centred on one row.
           Row(
+            key: const ValueKey('store-header-row'),
             children: [
               CircleAvatar(
-                radius: 30,
+                key: const ValueKey('store-logo'),
+                radius: 28,
                 backgroundColor: DooryColors.primaryStrong,
                 child: Text(
                   name.characters.first,
@@ -221,20 +264,58 @@ class _Header extends ConsumerWidget {
                       .copyWith(color: DooryColors.textOnStrong),
                 ),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: space.s12),
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: DooryTypography.page(context)),
+                    // The name ellipsizes first; badge and ⓘ stay visible.
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            key: const ValueKey('store-name'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DooryTypography.shelf(context),
+                          ),
+                        ),
+                        SizedBox(width: space.s4),
+                        // BACKEND: MISSING store verified flag (red sample,
+                        // same badge as the PDP seller row).
+                        const VerifiedSellerBadge(
+                          sample: true,
+                          iconKey: ValueKey('store-verified'),
+                        ),
+                        IconButton(
+                          key: const ValueKey('store-info'),
+                          tooltip: ShopStrings.aboutStore,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          onPressed: () => showStoreInfoSheet(context, store),
+                          icon: const Icon(
+                            Icons.info_outline,
+                            size: 20,
+                            color: DooryColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                     if (store.areaLabel != null)
                       Text(
                         store.areaLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: DooryTypography.label(context),
                       ),
-                    const SizedBox(height: 4),
+                    SizedBox(height: space.s4),
                     Wrap(
-                      spacing: 12,
+                      spacing: space.s12,
                       children: [
                         if (store.averageRating != null)
                           Text(
@@ -246,46 +327,59 @@ class _Header extends ConsumerWidget {
                           ShopStrings.productsCount(store.products.length),
                           style: DooryTypography.label(context),
                         ),
-                        if (store.followersCount != null)
-                          Text(
-                            ShopStrings.followers(store.followersCount!),
-                            style: DooryTypography.label(context),
-                          ),
                       ],
                     ),
                   ],
                 ),
               ),
+              SizedBox(width: space.s12),
+              // Follow with its count below, like the PDP seller row.
+              Column(
+                key: const ValueKey('store-follow-group'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _FollowButton(
+                    followed: followed,
+                    onPressed: () => _toggle(context, ref),
+                  ),
+                  if (store.followersCount != null) ...[
+                    SizedBox(height: space.s4),
+                    Text(
+                      PdpStrings.followers(store.followersCount!),
+                      key: const ValueKey('store-followers'),
+                      style: DooryTypography.cardMeta(
+                        context,
+                        color: DooryColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: space.s12),
+          // Search · message · share: one 40dp row, centred, 8dp gaps.
           Row(
             children: [
               Expanded(
-                child: followed
-                    ? OutlinedButton.icon(
-                        onPressed: () => _toggle(context, ref),
-                        icon: const Icon(Icons.check),
-                        label: const Text(ShopStrings.following),
-                      )
-                    : FilledButton.icon(
-                        onPressed: () => _toggle(context, ref),
-                        icon: const Icon(Icons.add),
-                        label: const Text(ShopStrings.follow),
-                      ),
+                child: _StoreSearchField(
+                  controller: search,
+                  onSubmit: onSearch,
+                ),
               ),
-              const SizedBox(width: 8),
-              IconButton.outlined(
+              SizedBox(width: space.s8),
+              _HeaderAction(
                 tooltip: ShopStrings.messageStore,
+                icon: Icons.chat_bubble_outline,
                 onPressed: () => showNotWired(
                   context,
                   feature: ShopStrings.messageStoreFeature,
                 ),
-                icon: const Icon(Icons.chat_bubble_outline),
               ),
-              const SizedBox(width: 8),
-              IconButton.outlined(
+              SizedBox(width: space.s8),
+              _HeaderAction(
                 tooltip: DooryStrings.copyLink,
+                icon: Icons.share_outlined,
                 onPressed: () async {
                   await Clipboard.setData(
                     ClipboardData(
@@ -296,7 +390,6 @@ class _Header extends ConsumerWidget {
                     showToast(context, DooryStrings.linkCopied);
                   }
                 },
-                icon: const Icon(Icons.share_outlined),
               ),
             ],
           ),
@@ -306,13 +399,153 @@ class _Header extends ConsumerWidget {
   }
 
   Future<void> _toggle(BuildContext context, WidgetRef ref) async {
+    // BACKEND: AVAILABLE POST/DELETE /stores/{slug}/follow (auth; guests go
+    // to login first, then the store is followed).
+    final following = ref
+        .read(localIdSetProvider(followedStoresKey))
+        .contains(store.slug);
+    final pending = following ? null : PendingFollow(store.slug);
+    if (!requireAccount(context, ref, then: pending)) return;
     final now = await ref
         .read(localIdSetProvider(followedStoresKey).notifier)
         .toggle(store.slug);
     if (!context.mounted) return;
     showToast(
       context,
-      now ? ShopStrings.followedLocal : ShopStrings.unfollowed,
+      now
+          ? (ref.read(accountUserIdProvider) != null
+                ? ShopStrings.followed
+                : ShopStrings.followedLocal)
+          : ShopStrings.unfollowed,
+    );
+  }
+}
+
+class _FollowButton extends StatelessWidget {
+  const _FollowButton({required this.followed, required this.onPressed});
+
+  final bool followed;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    const padding = EdgeInsetsDirectional.symmetric(horizontal: 16);
+    const size = Size(88, 32);
+    if (followed) {
+      return OutlinedButton.icon(
+        key: const ValueKey('store-follow'),
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          padding: padding,
+          minimumSize: size,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: DooryColors.primary,
+          side: const BorderSide(color: DooryColors.primary),
+          backgroundColor: DooryColors.surface,
+        ),
+        icon: const Icon(Icons.check, size: 16),
+        label: const Text(StoreStrings.following),
+      );
+    }
+    return FilledButton.icon(
+      key: const ValueKey('store-follow'),
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        padding: padding,
+        minimumSize: size,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: DooryColors.primary,
+        foregroundColor: DooryColors.textOnStrong,
+      ),
+      icon: const Icon(Icons.add, size: 16),
+      label: const Text(StoreStrings.follow),
+    );
+  }
+}
+
+/// Height of the header's search pill and its round action buttons.
+const double _headerControlHeight = 40;
+
+/// A white round button beside the search pill (message, share): same
+/// height, border and color as the pill.
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: _headerControlHeight,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        style: IconButton.styleFrom(
+          backgroundColor: DooryColors.surface,
+          foregroundColor: DooryColors.textPrimary,
+          side: const BorderSide(color: DooryColors.border),
+          shape: const CircleBorder(),
+          minimumSize: const Size.square(_headerControlHeight),
+          fixedSize: const Size.square(_headerControlHeight),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: Icon(icon, size: 20),
+      ),
+    );
+  }
+}
+
+/// Trendyol's in-store search: a white pill with an orange magnifier.
+class _StoreSearchField extends StatelessWidget {
+  const _StoreSearchField({required this.controller, required this.onSubmit});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(DooryTokens.of(context).radiusSearch),
+      borderSide: const BorderSide(color: DooryColors.border),
+    );
+    return SizedBox(
+      height: _headerControlHeight,
+      child: TextField(
+        key: const ValueKey('store-search'),
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        onSubmitted: onSubmit,
+        style: DooryTypography.body(context),
+        decoration: InputDecoration(
+          hintText: StoreStrings.searchHint,
+          hintStyle: DooryTypography.label(context)
+              .copyWith(color: DooryColors.textMuted),
+          filled: true,
+          fillColor: DooryColors.surface,
+          isDense: true,
+          contentPadding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          prefixIcon: IconButton(
+            tooltip: StoreStrings.searchHint,
+            onPressed: () => onSubmit(controller.text),
+            icon: const Icon(Icons.search, color: DooryColors.primary),
+          ),
+          border: pill,
+          enabledBorder: pill,
+          focusedBorder: pill.copyWith(
+            borderSide: const BorderSide(color: DooryColors.primary),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -334,106 +567,6 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _TabsDelegate oldDelegate) => false;
-}
-
-class _ReviewsTab extends ConsumerWidget {
-  const _ReviewsTab({required this.slug});
-
-  final String slug;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(storeReviewsProvider(slug));
-    return async.when(
-      loading: () => const ListSkeleton(height: 72),
-      error: (error, stack) =>
-          const StatusMessage(title: DooryStrings.unavailable),
-      data: (items) => ReviewList(reviews: items, sample: true),
-    );
-  }
-}
-
-/// Rating summary and review cards. Used by store and product pages.
-class ReviewList extends StatelessWidget {
-  const ReviewList({
-    required this.reviews,
-    this.sample = false,
-    this.shrinkWrap = false,
-    super.key,
-  });
-
-  final List<Review> reviews;
-  final bool sample;
-  final bool shrinkWrap;
-
-  @override
-  Widget build(BuildContext context) {
-    if (reviews.isEmpty) {
-      return const EmptyState(
-        icon: Icons.rate_review_outlined,
-        title: ShopStrings.noReviews,
-      );
-    }
-    final average =
-        reviews.fold<int>(0, (sum, r) => sum + r.rating) / reviews.length;
-    final children = [
-      Row(
-        children: [
-          Text(
-            average.toStringAsFixed(1),
-            style: DooryTypography.page(context),
-          ),
-          const SizedBox(width: 8),
-          StarsRow(rating: average.round()),
-          const SizedBox(width: 8),
-          Text(
-            ShopStrings.reviewsCount(reviews.length),
-            style: DooryTypography.label(context),
-          ),
-          const Spacer(),
-          if (sample) const DemoLabel(),
-        ],
-      ),
-      const SizedBox(height: 12),
-      for (final review in reviews)
-        Padding(
-          padding: const EdgeInsetsDirectional.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    review.authorName,
-                    style: DooryTypography.labelStrong(context),
-                  ),
-                  const SizedBox(width: 8),
-                  StarsRow(rating: review.rating, size: 14),
-                  const Spacer(),
-                  Text(
-                    formatDate(review.createdAt),
-                    style: DooryTypography.cardMeta(context),
-                  ),
-                ],
-              ),
-              if (review.comment != null)
-                Text(review.comment!, style: DooryTypography.body(context)),
-              const Divider(),
-            ],
-          ),
-        ),
-    ];
-    if (shrinkWrap) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      );
-    }
-    return ListView(
-      padding: const EdgeInsetsDirectional.all(16),
-      children: children,
-    );
-  }
 }
 
 class StarsRow extends StatelessWidget {
@@ -458,14 +591,31 @@ class StarsRow extends StatelessWidget {
   }
 }
 
-class _AboutTab extends StatelessWidget {
-  const _AboutTab({required this.store});
+/// The old «عن المتجر» tab, unchanged, in a bottom sheet behind ⓘ.
+Future<void> showStoreInfoSheet(BuildContext context, StoreModel store) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+      ),
+      child: _AboutStore(store: store),
+    ),
+  );
+}
+
+class _AboutStore extends StatelessWidget {
+  const _AboutStore({required this.store});
 
   final StoreModel store;
 
   @override
   Widget build(BuildContext context) {
     return ListView(
+      key: const ValueKey('store-info-sheet'),
+      shrinkWrap: true,
       padding: const EdgeInsetsDirectional.only(top: 16, bottom: 24),
       children: [
         SectionCard(
