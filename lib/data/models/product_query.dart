@@ -30,7 +30,7 @@ class ProductsQuery {
   const ProductsQuery({
     this.categoryId,
     this.store,
-    this.brand,
+    this.brandId,
     this.sort = ProductSort.newest,
     this.minPriceSyp,
     this.maxPriceSyp,
@@ -42,7 +42,10 @@ class ProductsQuery {
 
   final int? categoryId;
   final String? store;
-  final String? brand;
+
+  /// Brand filter. `/products` reads `brand_id` (live: `brand=` is ignored
+  /// and returns the whole catalog); `/search` validates `brand` (integer).
+  final int? brandId;
   final ProductSort sort;
   final int? minPriceSyp;
   final int? maxPriceSyp;
@@ -67,7 +70,7 @@ class ProductsQuery {
     };
     if (categoryId != null) query['category'] = categoryId;
     if (store != null && store!.isNotEmpty) query['store'] = store;
-    if (brand != null && brand!.isNotEmpty) query['brand'] = brand;
+    if (brandId != null) query[search ? 'brand' : 'brand_id'] = brandId;
     if (sort != ProductSort.newest) query['sort'] = sort.apiValue;
     if (minPriceSyp != null && minPriceSyp! >= 0) {
       query['min_price_syp'] = minPriceSyp;

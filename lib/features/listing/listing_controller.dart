@@ -112,7 +112,10 @@ class ListingController extends FamilyNotifier<ListingState, String> {
 
     // The whole catalog needs no category lookup: `/products` without a
     // `category` filter lists every visible product.
-    final wholeCatalog = _slug == allProductsKey;
+    // A brand listing (`brand:<id>`) is the whole catalog filtered by
+    // `brand_id`, with no category lookup either.
+    final brandId = brandIdFromListingKey(_slug);
+    final wholeCatalog = _slug == allProductsKey || brandId != null;
     CategoryNode? node;
     if (!wholeCatalog) {
       final categories = await ref.read(categoriesProvider.future);
@@ -161,6 +164,7 @@ class ListingController extends FamilyNotifier<ListingState, String> {
         .products(
           ProductsQuery(
             categoryId: state.filters.categoryId ?? node?.id,
+            brandId: brandId,
             sort: sort,
             minPriceSyp: state.filters.minPrice ?? minPrice,
             maxPriceSyp: state.filters.maxPrice ?? maxPrice,

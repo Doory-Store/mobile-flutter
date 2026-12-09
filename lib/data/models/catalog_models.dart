@@ -1,4 +1,5 @@
 import 'buyer_dto.dart';
+import 'home_models.dart';
 
 class ProductCardModel {
   const ProductCardModel({
@@ -271,6 +272,7 @@ class StoreModel {
     this.averageRating,
     this.reviewsCount,
     this.products = const [],
+    this.productsMeta,
     this.sample = false,
   });
 
@@ -284,6 +286,9 @@ class StoreModel {
   final double? averageRating;
   final int? reviewsCount;
   final List<ProductCardModel> products;
+
+  /// Paging of [products] (`products.meta`); null on samples.
+  final PageInfo? productsMeta;
   final bool sample;
 }
 
@@ -293,6 +298,10 @@ class HomeContent {
     this.featured = const [],
     this.latest = const [],
     this.recentlyViewed = const [],
+    this.banners = const [],
+    this.brands = const [],
+    this.flashSaleProducts = const [],
+    this.flashSaleEndsAt,
     this.sample = false,
   });
 
@@ -300,7 +309,36 @@ class HomeContent {
   final List<ProductCardModel> featured;
   final List<ProductCardModel> latest;
   final List<ProductCardModel> recentlyViewed;
+
+  /// `banners[]` (Home promo carousel).
+  final List<HomeBanner> banners;
+
+  /// `brands[]` in the curated `brands_row` order.
+  final List<BrandTile> brands;
+
+  /// `flash_sale_products[]` and `flash_sales[0].ends_at` («عروض اليوم»).
+  final List<ProductCardModel> flashSaleProducts;
+  final DateTime? flashSaleEndsAt;
   final bool sample;
+
+  HomeContent copyWith({
+    List<HomeBanner>? banners,
+    List<BrandTile>? brands,
+    List<ProductCardModel>? flashSaleProducts,
+    DateTime? flashSaleEndsAt,
+  }) {
+    return HomeContent(
+      deliveryMessage: deliveryMessage,
+      featured: featured,
+      latest: latest,
+      recentlyViewed: recentlyViewed,
+      banners: banners ?? this.banners,
+      brands: brands ?? this.brands,
+      flashSaleProducts: flashSaleProducts ?? this.flashSaleProducts,
+      flashSaleEndsAt: flashSaleEndsAt ?? this.flashSaleEndsAt,
+      sample: sample,
+    );
+  }
 }
 
 class HealthReport {
@@ -562,6 +600,14 @@ StoreModel? mapStore(StoreDto dto, {bool sample = false}) {
     averageRating: dto.averageRating,
     reviewsCount: dto.reviewsCount,
     products: mapCards(page?.data, sample: sample),
+    productsMeta: page?.meta == null
+        ? null
+        : mapMeta(
+            page!.meta,
+            fallbackPage: 1,
+            fallbackPerPage: 20,
+            itemCount: page.data?.length ?? 0,
+          ),
     sample: sample,
   );
 }
