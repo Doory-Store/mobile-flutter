@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/account/account_scope.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
 import '../account/local_preferences.dart';
@@ -112,31 +114,79 @@ class BrowsingHistoryEnabled extends Notifier<bool> {
 final browsingHistoryEnabledProvider =
     NotifierProvider<BrowsingHistoryEnabled, bool>(BrowsingHistoryEnabled.new);
 
-/// Products the shopper opened, newest first, kept on this device.
+/// Products the shopper opened, newest first.
 ///
-/// The server cannot back a history page: it only returns the last 8 viewed
-/// products inside `GET /home` and `GET /products/{id}/recommendations`, with
-/// no paging and no delete. So the list lives here, up to [max] entries, and is
-/// saved when a product page opens (unless recording is switched off).
+/// Guests: kept on this device only, up to [max] entries, saved when a product
+/// page opens (unless recording is switched off).
 ///
-/// BACKEND: AVAILABLE POST /products/{id}/view (records a view for a signed-in
-/// buyer or an `X-Guest-Key`; not wired, no new backend calls)
+/// Signed in (MD-13): the device list is kept per account under
+/// [accountKey] (the guest list moves into it at sign-in, like favorites and
+/// the cart), and the server's last 8 viewed products are shown first:
+/// server items, then device items not already listed, deduplicated by id,
+/// each part newest first. The server records the view itself on the
+/// authenticated `GET /products/{id}` the product page makes, so no extra
+/// view call is sent (no double counts). Nothing of an account is shown to a guest or to another account:
+/// the state is rebuilt from [accountUserIdProvider] and late server answers
+/// of an old account are dropped.
+///
+/// BACKEND: AVAILABLE views recorded server-side by the authenticated
+/// `GET /products/{id}` (`POST /products/{id}/view` exists but is not used)
+/// BACKEND: AVAILABLE recently viewed (max 8, newest first) in
+/// `GET /home` → `recommendations.recently_viewed` (also in
+/// `GET /products/{id}/recommendations`)
 /// BACKEND: MISSING full history list, pagination, and delete/clear of views
-/// («غير مدعوم»: «حذف الكل» only empties this device)
+/// («حذف» and «حذف الكل» change this device only; deleted server items are
+/// hidden per account under [hiddenKey] so they do not come back)
 class BrowsingHistory extends Notifier<List<HistoryEntry>> {
   static const max = 30;
 
-  /// Snapshot v2 (category, price at view time, view time).
+  /// Most hidden server ids kept per account.
+  static const maxHidden = 200;
+
+  /// Snapshot v2 (category, price at view time, view time). Guest list.
   static String get storageKey => 'doory.mock.$browsingHistoryKey.v2';
 
   /// v1 lists are read once when v2 is absent, then replaced by v2.
   static String get legacyStorageKey => 'doory.mock.$browsingHistoryKey.v1';
 
+  /// The device list of a signed-in buyer.
+  static String accountKey(int userId) =>
+      'doory.$browsingHistoryKey.v2.u$userId';
+
+  /// Server items this account deleted on this device.
+  static String hiddenKey(int userId) =>
+      'doory.$browsingHistoryKey.hidden.u$userId';
+
+  int? _userId;
+  int _generation = 0;
+  List<HistoryEntry> _local = const [];
+  List<ProductCardModel> _server = const [];
+  Set<int> _hidden = const {};
+
   @override
   List<HistoryEntry> build() {
     final prefs = ref.watch(sharedPreferencesProvider);
-    final raw =
-        prefs.getString(storageKey) ?? prefs.getString(legacyStorageKey);
+    final userId = ref.watch(accountUserIdProvider);
+    final generation = ++_generation;
+    _userId = userId;
+    _server = const [];
+    if (userId == null) {
+      _hidden = const {};
+      _local = _decode(
+        prefs.getString(storageKey) ?? prefs.getString(legacyStorageKey),
+      );
+      return _local;
+    }
+    _hidden = {
+      for (final id in prefs.getStringList(hiddenKey(userId)) ?? const [])
+        ?int.tryParse(id),
+    };
+    _local = _adoptGuest(prefs, userId);
+    Future.microtask(() => _loadServer(userId, generation));
+    return _compose();
+  }
+
+  static List<HistoryEntry> _decode(String? raw) {
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -151,39 +201,158 @@ class BrowsingHistory extends Notifier<List<HistoryEntry>> {
     }
   }
 
+  static String _encode(List<HistoryEntry> items) =>
+      jsonEncode([for (final entry in items) entry.toJson()]);
+
+  /// Moves the guest list into the account (newest first, one per product)
+  /// and empties the guest store, so the next guest starts clean.
+  List<HistoryEntry> _adoptGuest(SharedPreferences prefs, int userId) {
+    final account = _decode(prefs.getString(accountKey(userId)));
+    final guestRaw =
+        prefs.getString(storageKey) ?? prefs.getString(legacyStorageKey);
+    final guest = _decode(guestRaw);
+    if (guestRaw == null) return account;
+    final all = [...guest, ...account];
+    final order = {for (var i = 0; i < all.length; i++) all[i]: i};
+    all.sort((a, b) {
+      final at = a.viewedAt, bt = b.viewedAt;
+      if (at != null && bt != null && at != bt) return bt.compareTo(at);
+      if (at != bt) return at == null ? 1 : -1;
+      return order[a]!.compareTo(order[b]!);
+    });
+    final seen = <int>{};
+    final merged = [
+      for (final entry in all)
+        if (seen.add(entry.id)) entry,
+    ].take(max).toList();
+    // The guest copies of this account's views move: a guest after sign-out
+    // (or account B) never sees them.
+    prefs.setString(accountKey(userId), _encode(merged));
+    prefs.remove(storageKey);
+    prefs.remove(legacyStorageKey);
+    for (final entry in guest) {
+      _hidden.remove(entry.id);
+    }
+    prefs.setStringList(hiddenKey(userId), [for (final id in _hidden) '$id']);
+    return merged;
+  }
+
+  bool _live(int generation) => generation == _generation;
+
+  Future<void> _loadServer(int userId, int generation) async {
+    try {
+      final server = await ref.read(accountApiProvider).recentlyViewed();
+      if (!_live(generation)) return;
+      _server = server.take(8).toList();
+      state = _compose();
+    } catch (_) {
+      // BACKEND: the device list stays on screen; no toast for a read.
+    }
+  }
+
+  /// Reads the server's recently viewed again (pages call it on open).
+  Future<void> refreshServer() async {
+    final userId = _userId;
+    if (userId == null) return;
+    await _loadServer(userId, _generation);
+  }
+
+  /// Server items (minus the hidden ones) first, then device items not
+  /// already listed. A device copy of a server item keeps its extra fields
+  /// (category, price at view time) in the server position.
+  List<HistoryEntry> _compose() {
+    if (_userId == null) return _local;
+    final local = {for (final entry in _local) entry.id: entry};
+    final seen = <int>{};
+    return [
+      for (final card in _server)
+        if (!_hidden.contains(card.id) && seen.add(card.id))
+          local[card.id] ?? HistoryEntry(card: card),
+      for (final entry in _local)
+        if (seen.add(entry.id)) entry,
+    ];
+  }
+
   /// Puts [entry] first, drops an older copy, and keeps [max]. Does nothing
-  /// while recording is off.
+  /// while recording is off. Signed in, it is also shown first right away,
+  /// as the server's list will after the `GET /products/{id}` view.
   Future<void> record(HistoryEntry entry) async {
     if (!ref.read(browsingHistoryEnabledProvider)) return;
-    final next = [
+    final userId = _userId;
+    if (userId != null) {
+      _server = [
+        entry.card,
+        for (final card in _server)
+          if (card.id != entry.id) card,
+      ].take(8).toList();
+      if (_hidden.contains(entry.id)) {
+        _hidden = {..._hidden}..remove(entry.id);
+        await _saveHidden(userId);
+      }
+    }
+    await _save([
       entry,
-      for (final item in state)
+      for (final item in _local)
         if (item.id != entry.id) item,
-    ].take(max).toList();
+    ]);
+  }
+
+  Future<void> remove(int id) async {
+    final userId = _userId;
+    if (userId != null && _server.any((card) => card.id == id)) {
+      _hidden = {..._hidden, id};
+      await _saveHidden(userId);
+    }
+    await _save([
+      for (final item in _local)
+        if (item.id != id) item,
+    ]);
+  }
+
+  /// Puts a deleted [entry] back at [index] («تراجع»).
+  Future<void> restore(HistoryEntry entry, int index) async {
+    if (state.any((item) => item.id == entry.id)) return;
+    final userId = _userId;
+    if (userId != null && _hidden.contains(entry.id)) {
+      _hidden = {..._hidden}..remove(entry.id);
+      // Back in its server position (the device copy keeps its fields).
+      await _saveHidden(userId);
+    }
+    final next = [..._local]..insert(index.clamp(0, _local.length), entry);
     await _save(next);
   }
 
-  Future<void> remove(int id) => _save([
-    for (final item in state)
-      if (item.id != id) item,
-  ]);
-
-  /// Puts a deleted [entry] back at [index] («تراجع»).
-  Future<void> restore(HistoryEntry entry, int index) {
-    if (state.any((item) => item.id == entry.id)) return Future.value();
-    final next = [...state]..insert(index.clamp(0, state.length), entry);
-    return _save(next.take(max).toList());
+  /// Empties the device list and, signed in, hides the server items too.
+  Future<void> clear() async {
+    final userId = _userId;
+    if (userId != null && _server.isNotEmpty) {
+      _hidden = {..._hidden, for (final card in _server) card.id};
+      await _saveHidden(userId);
+    }
+    await _save(const []);
   }
 
-  Future<void> clear() => _save(const []);
+  Future<void> _saveHidden(int userId) async {
+    final ids = _hidden.toList();
+    final kept = ids.length > maxHidden
+        ? ids.sublist(ids.length - maxHidden)
+        : ids;
+    _hidden = kept.toSet();
+    await ref.read(sharedPreferencesProvider).setStringList(hiddenKey(userId), [
+      for (final id in kept) '$id',
+    ]);
+  }
 
   Future<void> _save(List<HistoryEntry> next) async {
-    state = next;
+    _local = next.take(max).toList();
+    state = _compose();
     final prefs = ref.read(sharedPreferencesProvider);
-    await prefs.setString(
-      storageKey,
-      jsonEncode([for (final entry in next) entry.toJson()]),
-    );
+    final userId = _userId;
+    if (userId != null) {
+      await prefs.setString(accountKey(userId), _encode(_local));
+      return;
+    }
+    await prefs.setString(storageKey, _encode(_local));
     await prefs.remove(legacyStorageKey);
   }
 }

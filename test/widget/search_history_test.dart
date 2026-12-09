@@ -29,6 +29,7 @@ import 'package:doory_mobile/features/search/recent_searches.dart';
 import 'package:doory_mobile/features/search/recommended_shelf.dart';
 import 'package:doory_mobile/features/search/search_screen.dart';
 import 'package:flutter/services.dart';
+import 'package:doory_mobile/features/auth/login_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -391,10 +392,6 @@ void main() {
           ),
           _y(
             tester,
-            find.text(SearchStrings.browseCategories, skipOffstage: false),
-          ),
-          _y(
-            tester,
             find.byKey(
               const ValueKey('search-history-shelf'),
               skipOffstage: false,
@@ -406,6 +403,10 @@ void main() {
               const ValueKey('recommended-shelf'),
               skipOffstage: false,
             ),
+          ),
+          _y(
+            tester,
+            find.text(SearchStrings.browseCategories, skipOffstage: false),
           ),
         ];
         expect(order, orderedEquals([...order]..sort()));
@@ -1110,7 +1111,7 @@ void main() {
       );
     });
 
-    testWidgets('the heart saves to favourites', (tester) async {
+    testWidgets('a guest heart opens login and saves nothing', (tester) async {
       final app = await openHistory(tester, three);
 
       await tester.tap(
@@ -1120,9 +1121,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(app.container.read(favoritesProvider).map((c) => c.id), [1]);
-      expect(find.text(ShopStrings.addedToFavorites), findsOneWidget);
-      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      // Favorites need an account (MD-14): login opens over the page.
+      final login = tester.widget<LoginScreen>(find.byType(LoginScreen));
+      expect(login.fromGate, isTrue);
+      expect(app.container.read(favoritesProvider), isEmpty);
+      expect(find.text(ShopStrings.addedToFavorites), findsNothing);
+      expect(
+        app.container
+            .read(sharedPreferencesProvider)
+            .getString(FavoriteEntriesController.storageKey),
+        isNull,
+      );
     });
 
     testWidgets('«إضافة إلى السلة» adds one unit and offers «عرض السلة»', (

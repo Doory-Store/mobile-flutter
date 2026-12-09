@@ -6,6 +6,8 @@ import '../../app/branch_keys.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
+import '../../core/widgets/ui_kit.dart';
+import '../../data/account/account_scope.dart';
 import '../cart/cart_controller.dart';
 import 'tab_signal.dart';
 
@@ -42,6 +44,10 @@ class DooryShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cartCount = ref.watch(cartCountProvider);
+    // A failed account write (favorite, alert, follow, cart) rolled back.
+    ref.listen(accountNoticeProvider, (previous, next) {
+      if (next != null && context.mounted) showToast(context, next.message);
+    });
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: hidesTabBar(location)
@@ -130,7 +136,7 @@ class DooryShell extends ConsumerWidget {
 }
 
 /// Orange count bubble on the cart icon, as on Trendyol's «سلة مشترياتي».
-/// BACKEND: AVAILABLE GET /carts/{public_id} (count comes from the local mock cart today)
+/// BACKEND: AVAILABLE GET /carts/{public_id} (signed in: the server cart; guest: the device cart)
 class _CartBadge extends StatelessWidget {
   const _CartBadge({required this.count, required this.child});
 

@@ -83,9 +83,14 @@ Future<void> confirmClearBrowsingHistory(
 
 /// «سجّل التصفح»: the products the shopper opened, newest first, as rows.
 ///
-/// The list is local (see [BrowsingHistory]); «حذف الكل» and per-row delete
-/// empty this device only. The switch stops recording; it keeps what is saved.
-/// BACKEND: MISSING server-side history list, delete, and on/off («غير مدعوم»).
+/// Guests see the device list; signed-in buyers see the server's last 8
+/// views first, then their device list (see [BrowsingHistory]). «حذف الكل»
+/// and per-row delete change this device only (server items are hidden for
+/// this account). The switch stops recording; it keeps what is saved.
+/// BACKEND: AVAILABLE recently viewed (8) in GET /home; views recorded by
+/// the authenticated GET /products/{id} (no extra view call)
+/// BACKEND: MISSING server-side full history list, pagination, delete/clear,
+/// and on/off («غير مدعوم»).
 class BrowsingHistoryScreen extends ConsumerWidget {
   const BrowsingHistoryScreen({super.key});
 
@@ -137,6 +142,15 @@ class BrowsingHistoryBody extends ConsumerStatefulWidget {
 class _BrowsingHistoryBodyState extends ConsumerState<BrowsingHistoryBody> {
   bool _dropsOnly = false;
   int? _categoryId;
+
+  @override
+  void initState() {
+    super.initState();
+    // Signed in: fresh server views on every open (no-op for guests).
+    Future.microtask(() {
+      if (mounted) ref.read(browsingHistoryProvider.notifier).refreshServer();
+    });
+  }
 
   Future<void> _toggleRecording(bool next) async {
     final notifier = ref.read(browsingHistoryEnabledProvider.notifier);

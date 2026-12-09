@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/favorites_strings.dart';
 import '../../core/theme/doory_colors.dart';
-import '../search/recommended_shelf.dart';
 
 TextStyle _t(
   double size,
@@ -25,7 +24,9 @@ abstract final class FavoritesGuestColors {
 
 /// «سجّل الدخول للحصول على تجربة أفضل!»: shown when the shopper is signed
 /// out and nothing is saved anywhere.
-// BACKEND: MISSING merge of local favorites into the account («مفضلاتك على كل أجهزتك»)
+// BACKEND: AVAILABLE «مفضلاتك على كل أجهزتك»: signing in merges the device
+// favorites, alerts and follows into the account (POST /favorites,
+// /product-watches, /stores/{slug}/follow; see FavoriteEntriesController).
 class FavoritesGuestCard extends StatelessWidget {
   const FavoritesGuestCard({super.key});
 
@@ -107,7 +108,6 @@ class FavoritesGuestCard extends StatelessWidget {
                   icon: Icons.devices,
                   color: DooryColors.textSecondary,
                   label: FavoritesStrings.guestDevices,
-                  unsupported: true,
                 ),
               ),
             ],
@@ -143,13 +143,11 @@ class _Benefit extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.label,
-    this.unsupported = false,
   });
 
   final IconData icon;
   final Color color;
   final String label;
-  final bool unsupported;
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +162,6 @@ class _Benefit extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: _t(12, FontWeight.w600),
         ),
-        if (unsupported) const UnsupportedTag(),
       ],
     );
   }

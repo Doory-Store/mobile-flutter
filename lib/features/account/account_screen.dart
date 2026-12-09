@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/l10n/auth_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/search_strings.dart';
 import '../../core/l10n/shop_strings.dart';
@@ -21,28 +22,24 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final unread = ref.watch(unreadNotificationsProvider);
-    final user = session.user;
 
-    void needsLogin(String route) {
-      if (user == null) {
-        context.push('/login?next=$route');
-      } else {
-        context.push(route);
-      }
-    }
+    // Account-only pages: the router sends guests to /login?next=<route>
+    // and returns them there after signing in.
+    void needsLogin(String route) => context.push(route);
 
     return Scaffold(
       appBar: AppBar(title: const Text(DooryStrings.tabAccount)),
       body: ListView(
         padding: const EdgeInsetsDirectional.only(bottom: 24),
         children: [
-          _Header(signedIn: user != null, sample: session.sample),
+          _Header(signedIn: session.signedIn, sample: session.sample),
           const SizedBox(height: 12),
           SectionCard(
             padding: EdgeInsets.zero,
             child: Column(
               children: [
                 _MenuTile(
+                  key: const ValueKey('account-orders'),
                   icon: Icons.receipt_long_outlined,
                   label: ShopStrings.myOrders,
                   onTap: () => needsLogin('/orders'),
@@ -77,8 +74,9 @@ class AccountScreen extends ConsumerWidget {
             child: Column(
               children: [
                 _MenuTile(
-                  icon: Icons.person_outline,
-                  label: ShopStrings.profile,
+                  key: const ValueKey('account-settings'),
+                  icon: Icons.manage_accounts_outlined,
+                  label: AuthStrings.settingsTitle,
                   onTap: () => needsLogin('/profile'),
                 ),
                 _MenuTile(
@@ -109,10 +107,11 @@ class AccountScreen extends ConsumerWidget {
               ],
             ),
           ),
-          if (user != null)
+          if (session.signedIn)
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
               child: DooryOutlineButton(
+                key: const ValueKey('account-logout'),
                 label: ShopStrings.logout,
                 icon: Icons.logout,
                 onPressed: () async {
@@ -122,6 +121,7 @@ class AccountScreen extends ConsumerWidget {
                     confirmLabel: ShopStrings.logout,
                   );
                   if (!ok) return;
+                  // POST /auth/logout; the token is cleared even if it fails.
                   await ref.read(sessionProvider.notifier).signOut();
                   if (context.mounted) {
                     showToast(context, ShopStrings.loggedOut);
@@ -144,8 +144,10 @@ class _Header extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = DooryTokens.of(context);
-    final user = ref.watch(sessionProvider).user;
+    final session = ref.watch(sessionProvider);
+    final user = session.signedIn ? session.user : null;
     return Container(
+      key: ValueKey(user == null ? 'account-guest-card' : 'account-user-card'),
       color: tokens.primarySubtle,
       padding: const EdgeInsetsDirectional.fromSTEB(16, 20, 16, 20),
       child: Row(
@@ -176,7 +178,10 @@ class _Header extends ConsumerWidget {
                 Text(
                   user == null
                       ? ShopStrings.guestBody
-                      : formatPhone(user.phone),
+                      : user.phone.isNotEmpty
+                      ? formatPhone(user.phone)
+                      : (user.realEmail ?? AuthStrings.noPhone),
+                  key: const ValueKey('account-phone'),
                   style: DooryTypography.label(context),
                 ),
                 if (user != null && sample) ...[
@@ -186,8 +191,15 @@ class _Header extends ConsumerWidget {
               ],
             ),
           ),
-          if (user == null)
+          if (user == null && session.restoring)
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else if (user == null)
             FilledButton(
+              key: const ValueKey('account-login'),
               onPressed: () => context.push('/login'),
               child: const Text(ShopStrings.login),
             ),
@@ -203,6 +215,7 @@ class _MenuTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.badge = 0,
+    super.key,
   });
 
   final IconData icon;

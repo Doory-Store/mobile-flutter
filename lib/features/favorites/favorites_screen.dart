@@ -9,6 +9,8 @@ import '../../core/theme/doory_colors.dart';
 import '../../core/widgets/chrome.dart';
 import '../../core/widgets/product_card.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../data/account/account_lists.dart';
+import '../../data/account/account_scope.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
@@ -323,6 +325,11 @@ class _FavoritesTabBodyState extends ConsumerState<_FavoritesTabBody> {
 
   @override
   Widget build(BuildContext context) {
+    // Signed in, the list arrives after the first frame: enrich it then.
+    ref.listen(favoriteEntriesProvider, (previous, next) {
+      if (previous?.length == next.length) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _enrichMissing());
+    });
     final entries = ref.watch(favoriteEntriesProvider);
     String? categoryName;
     if (_filter.categoryId != null) {
@@ -337,11 +344,28 @@ class _FavoritesTabBodyState extends ConsumerState<_FavoritesTabBody> {
         ? _filter.copyWith(categoryId: () => null)
         : _filter;
     final visible = applyFavoritesFilter(entries, filter);
+    final sync = ref.watch(favoritesSyncProvider);
 
     return CustomScrollView(
       controller: widget.scroll,
       slivers: [
-        if (entries.isEmpty)
+        if (entries.isEmpty && sync == AccountSync.loading)
+          const SliverToBoxAdapter(
+            key: ValueKey('fav-account-loading'),
+            child: Padding(
+              padding: EdgeInsetsDirectional.all(8),
+              child: SkeletonBox(height: 120),
+            ),
+          )
+        else if (entries.isEmpty && sync == AccountSync.failed)
+          SliverToBoxAdapter(
+            child: _RetryBlock(
+              key: const ValueKey('fav-account-failed'),
+              onRetry: () =>
+                  ref.read(favoriteEntriesProvider.notifier).refresh(),
+            ),
+          )
+        else if (entries.isEmpty)
           const SliverToBoxAdapter(
             child: _EmptyBlock(
               icon: Icons.favorite,
@@ -600,6 +624,34 @@ class _RadioRow extends StatelessWidget {
 }
 
 /// White card with the red «غير مدعوم» note on the alerts and stores tabs.
+/// The signed-in list could not be loaded.
+class _RetryBlock extends StatelessWidget {
+  const _RetryBlock({required this.onRetry, super.key});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.all(24),
+      child: Column(
+        children: [
+          Text(
+            FavoritesStrings.accountLoadFailed,
+            textAlign: TextAlign.center,
+            style: _t(14, FontWeight.w600, DooryColors.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: onRetry,
+            child: const Text(FavoritesStrings.retry),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _NoteCard extends StatelessWidget {
   const _NoteCard({required this.text, super.key});
 
@@ -672,6 +724,9 @@ class _AlertsTabBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final priceIds = ref.watch(localIdSetProvider(priceWatchesKey));
     final stockIds = ref.watch(localIdSetProvider(stockWatchesKey));
+    // Signed in, alerts are the account's (GET /product-watches): no
+    // «on this device» note.
+    final account = ref.watch(accountUserIdProvider) != null;
     // Newest first: the sets keep insertion order.
     final ordered = <String>[];
     for (final id in [...priceIds, ...stockIds].reversed) {
@@ -692,6 +747,7 @@ class _AlertsTabBody extends ConsumerWidget {
       separatorBuilder: (context, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
         if (index == 0) {
+          if (account) return const SizedBox.shrink();
           return const _NoteCard(
             key: ValueKey('fav-alerts-note'),
             text: FavoritesStrings.alertsNote,
@@ -802,10 +858,12 @@ class _StoresTabBody extends ConsumerWidget {
           ),
         ),
         if (mode == FollowedStoresMode.stores) ...[
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: _NoteCard(
-              key: ValueKey('fav-stores-note'),
-              text: FavoritesStrings.storesNote,
+              key: const ValueKey('fav-stores-note'),
+              text: ref.watch(accountUserIdProvider) != null
+                  ? FavoritesStrings.storesNoteAccount
+                  : FavoritesStrings.storesNote,
             ),
           ),
           SliverPadding(
@@ -830,12 +888,23 @@ class _StoresTabBody extends ConsumerWidget {
   }
 }
 
-/// «المنتجات»: products of the followed stores, newest follow first, mixed
-/// round-robin so one store does not fill the page.
-// BACKEND: AVAILABLE (auth) GET /followed-stores/products — not wired (no
-// token). Uses public GET /stores/{slug} → `products` (first page, 20).
+/// «المنتجات»: products of the followed stores.
+///
+/// Signed in: the account list from `GET /followed-stores/products`.
+/// Guest: newest follow first, mixed round-robin from each store's public
+/// page so one store does not fill the page.
+// BACKEND: AVAILABLE (auth) GET /followed-stores/products (signed in).
+// Guest: public GET /stores/{slug} → `products` (first page, 20).
 // BACKEND: MISSING product list for stores saved by numeric id only.
 List<Widget> _followedProductsSlivers(WidgetRef ref, List<String> keys) {
+  if (ref.watch(accountUserIdProvider) != null) {
+    final async = ref.watch(followedStoreProductsProvider);
+    return _storeProductsBody(
+      items: async.valueOrNull ?? const [],
+      loading: async.isLoading && !async.hasValue,
+      note: null,
+    );
+  }
   final slugs = [
     for (final key in keys)
       if (int.tryParse(key) == null) key,
@@ -856,16 +925,29 @@ List<Widget> _followedProductsSlivers(WidgetRef ref, List<String> keys) {
       if (i < list.length && seen.add(list[i].id)) items.add(list[i]);
     }
   }
+  return _storeProductsBody(
+    items: items,
+    loading: loading,
+    note: skipped > 0
+        ? '${FavoritesStrings.storeProductsNote} '
+              '${FavoritesStrings.storeProductsSkipped(skipped)}'
+        : FavoritesStrings.storeProductsNote,
+  );
+}
+
+List<Widget> _storeProductsBody({
+  required List<ProductCardModel> items,
+  required bool loading,
+  required String? note,
+}) {
   return [
-    SliverToBoxAdapter(
-      child: _NoteCard(
-        key: const ValueKey('fav-store-products-note'),
-        text: skipped > 0
-            ? '${FavoritesStrings.storeProductsNote} '
-                  '${FavoritesStrings.storeProductsSkipped(skipped)}'
-            : FavoritesStrings.storeProductsNote,
+    if (note != null)
+      SliverToBoxAdapter(
+        child: _NoteCard(
+          key: const ValueKey('fav-store-products-note'),
+          text: note,
+        ),
       ),
-    ),
     const SliverToBoxAdapter(child: SizedBox(height: 8)),
     if (items.isNotEmpty)
       ProductGridSliver(

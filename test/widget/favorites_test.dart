@@ -15,7 +15,9 @@ import 'package:doory_mobile/core/widgets/card_image_carousel.dart';
 import 'package:doory_mobile/core/widgets/product_card.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/models/catalog_models.dart';
+import 'package:doory_mobile/data/models/commerce_models.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
+import 'package:doory_mobile/features/auth/session_controller.dart';
 import 'package:doory_mobile/features/favorites/alert_row_card.dart';
 import 'package:doory_mobile/features/favorites/favorite_row_card.dart';
 import 'package:doory_mobile/features/favorites/favorites_filter.dart';
@@ -41,6 +43,20 @@ const _config = AppConfig(
   timeout: Duration(seconds: 4),
   flavor: AppFlavor.dev,
 );
+
+/// A signed-in session without an account API (the sample build): the
+/// device favorites and follows are shown and written, as these UI tests
+/// expect. Guests cannot save favorites or follow stores (MD-14; see
+/// account_gate_test.dart).
+class _SampleSignedIn extends SessionController {
+  @override
+  SessionState build() => SessionState(
+    user: BuyerUser(id: 1, phone: '', name: 'تجربة'),
+    status: AuthStatus.signedIn,
+  );
+}
+
+final _sampleSession = sessionProvider.overrideWith(_SampleSignedIn.new);
 
 /// Live prices returned by `GET /products/{id}` (defaults to the snapshot).
 final _livePrices = <int, int>{};
@@ -193,6 +209,7 @@ Future<_App> _pump(
   SharedPreferences prefs, {
   FakeTransport? transport,
   String location = '/favorites',
+  bool guest = false,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -203,6 +220,7 @@ Future<_App> _pump(
         sharedPreferencesProvider.overrideWithValue(prefs),
         apiTransportProvider.overrideWith((ref) => transport ?? _transport()),
         appConfigProvider.overrideWithValue(_config),
+        if (!guest) _sampleSession,
       ],
       child: const DooryApp(),
     ),
@@ -267,7 +285,10 @@ void main() {
         ]),
       });
       final container = ProviderContainer(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          _sampleSession,
+        ],
       );
       addTearDown(container.dispose);
       final entries = container.read(favoriteEntriesProvider);
@@ -298,7 +319,10 @@ void main() {
           ]),
         );
         final container = ProviderContainer(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            _sampleSession,
+          ],
         );
         addTearDown(container.dispose);
         final notifier = container.read(favoriteEntriesProvider.notifier);
@@ -360,6 +384,7 @@ void main() {
       tester,
       await _prefs(),
       transport: _transport(products: [_card(31), _card(32)]),
+      guest: true,
     );
     expect(find.byKey(const ValueKey('fav-guest-card')), findsOneWidget);
     expect(find.byKey(const ValueKey('fav-strip')), findsNothing);
@@ -1110,6 +1135,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         apiTransportProvider.overrideWith((ref) => transport),
         appConfigProvider.overrideWithValue(_config),
+        _sampleSession,
       ],
     );
     addTearDown(container.dispose);

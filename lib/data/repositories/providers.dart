@@ -2,7 +2,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/network/api_transport.dart';
+import '../../core/network/auth_token.dart';
+import '../account/account_scope.dart';
 import '../models/catalog_models.dart';
 import 'catalog_repository.dart';
 import 'home_repository.dart';
@@ -16,11 +19,59 @@ final appConfigProvider = Provider<AppConfig>(
   (ref) => AppConfig.fromEnvironment(),
 );
 
+/// The buyer token store: Keychain / Keystore only.
+final tokenStoreProvider = Provider<TokenStore>(
+  (ref) => const SecureTokenStore(),
+);
+
+final authTokenHolderProvider = Provider<AuthTokenHolder>((ref) {
+  final holder = AuthTokenHolder(ref.watch(tokenStoreProvider));
+  ref.onDispose(holder.dispose);
+  return holder;
+});
+
 final apiTransportProvider = Provider<ApiTransport>((ref) {
-  final transport = DioApiTransport(ref.watch(appConfigProvider));
+  final transport = DioApiTransport(
+    ref.watch(appConfigProvider),
+    tokens: ref.watch(authTokenHolderProvider),
+  );
   ref.onDispose(transport.close);
   return transport;
 });
+
+/// POST/PATCH/DELETE for the auth endpoints only. Shares the Dio (and so
+/// the Bearer/401 interceptor) with [apiTransportProvider]; when a test
+/// swaps that for a GET-only fake, writes fail as offline instead of
+/// reaching the network.
+final authTransportProvider = Provider<AuthWriteTransport>((ref) {
+  final transport = ref.watch(apiTransportProvider);
+  if (transport case final AuthWriteTransport writes) return writes;
+  return const OfflineAuthTransport();
+});
+
+class OfflineAuthTransport implements AuthWriteTransport {
+  const OfflineAuthTransport();
+
+  static const _offline = ApiException(ApiFailureKind.network, 'offline');
+
+  @override
+  Future<dynamic> post(
+    String path, {
+    Object? data,
+    Map<String, String>? headers,
+  }) async => throw _offline;
+
+  @override
+  Future<dynamic> patch(
+    String path, {
+    Object? data,
+    Map<String, String>? headers,
+  }) async => throw _offline;
+
+  @override
+  Future<dynamic> delete(String path, {Map<String, String>? headers}) async =>
+      throw _offline;
+}
 
 final metaRepositoryProvider = Provider<MetaRepository>((ref) {
   return MetaRepository(
@@ -64,7 +115,11 @@ final storeRepositoryProvider = Provider<StoreRepository>((ref) {
   );
 });
 
+/// `GET /home` carries per-buyer parts (`recommendations.recently_viewed`
+/// with the Bearer token), so it reloads when the account changes and a
+/// guest or account B never sees account A's.
 final homeProvider = FutureProvider<RepoResult<HomeContent>>((ref) {
+  ref.watch(accountUserIdProvider);
   final cancel = CancelToken();
   ref.onDispose(cancel.cancel);
   return ref.watch(homeRepositoryProvider).fetch(cancelToken: cancel);
@@ -90,6 +145,8 @@ final metaStatusProvider = FutureProvider<ServiceStatus?>((ref) async {
 
 final productProvider = FutureProvider.autoDispose
     .family<RepoResult<ProductDetailModel>, int>((ref, id) {
+      // Per-buyer fields (is_favorited, recently viewed): reload per account.
+      ref.watch(accountUserIdProvider);
       final cancel = CancelToken();
       ref.onDispose(cancel.cancel);
       return ref
@@ -99,6 +156,8 @@ final productProvider = FutureProvider.autoDispose
 
 final storeProvider = FutureProvider.autoDispose
     .family<RepoResult<StoreModel>, String>((ref, slug) {
+      // `is_followed` depends on the token: reload per account.
+      ref.watch(accountUserIdProvider);
       final cancel = CancelToken();
       ref.onDispose(cancel.cancel);
       return ref

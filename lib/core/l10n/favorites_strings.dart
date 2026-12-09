@@ -68,6 +68,10 @@ abstract final class FavoritesStrings {
   // Followed stores tab.
   static const storesNote =
       'المتاجر المتابعة محفوظة على هذا الجهاز فقط والمزامنة مع الحساب غير مدعومة. شعار المتجر غير متوفر من الخادم (غير مدعوم).';
+  static const storesNoteAccount =
+      'شعار المتجر غير متوفر من الخادم (غير مدعوم).';
+  static const accountLoadFailed = 'تعذّر تحميل المفضلات من حسابك.';
+  static const retry = 'إعادة المحاولة';
   static const storesModeStores = 'المتاجر';
   static const storesModeProducts = 'المنتجات';
   static const storeProductsNote =

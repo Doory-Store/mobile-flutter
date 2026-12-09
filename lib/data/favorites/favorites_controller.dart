@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/auth/session_controller.dart';
+import '../account/account_api.dart';
+import '../account/account_scope.dart';
 import '../models/catalog_models.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -145,11 +148,34 @@ class FavoriteEntry {
   }
 }
 
-/// Saved products, newest first, kept on this device (up to [max]).
+/// Where account data stands while a signed-in buyer's lists load.
+enum AccountSync { idle, loading, failed }
+
+/// Status of the signed-in favorites load (always idle for a guest).
+final favoritesSyncProvider = StateProvider<AccountSync>(
+  (ref) => AccountSync.idle,
+);
+
+/// Saved products, newest first.
+///
+/// * Guest: favorites need an account. The list is empty and every write is
+///   refused; the hearts send the shopper to login first (`requireAccount`
+///   in `features/auth/account_gate.dart`). A device list saved by an older
+///   build under [storageKey] is left alone until the next sign-in merges it.
+/// * The no-API sample session keeps the device list as before.
+/// * Signed in: the server list, in memory only. On entering a signed-in
+///   scope (login or restore) the older device list is merged first: one
+///   idempotent `POST /favorites` per item (200 = already saved, so no
+///   duplicates), merged items leave the guest store, failed ones stay for
+///   the next try (dropped only when the server refuses them for good).
+///   Then `GET /favorites` replaces the state. Hearts are optimistic and
+///   roll back on failure.
+///   The heart-time price, date and category are not on the server card, so
+///   they are kept per account under [metaKey] (never in the guest store).
 ///
 /// BACKEND: AVAILABLE GET /favorites, POST /favorites {product_id},
-/// DELETE /favorites/{product_id} (auth:sanctum; the app sends no token yet,
-/// so nothing is synced).
+/// DELETE /favorites/{product_id} (auth:sanctum).
+/// BACKEND: MISSING bulk sync / id-only list (one POST per merged item).
 class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
   static const storageKey = 'doory.favorites.v2';
 
@@ -157,9 +183,38 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
   static const legacyStorageKey = 'doory.favorites.v1';
   static const max = 200;
 
+  static String metaKey(int userId) => 'doory.favorites.meta.u$userId';
+
+  int? _userId;
+  int _generation = 0;
+
+  /// A signed-out shopper: nothing is shown and nothing is written.
+  bool _guest = false;
+
+  bool get _signedIn => _userId != null;
+
+  AccountApi get _api => ref.read(accountApiProvider);
+
   @override
   List<FavoriteEntry> build() {
+    final userId = ref.watch(accountUserIdProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
+    final signedIn = ref.watch(sessionProvider.select((s) => s.signedIn));
+    _userId = userId;
+    _guest = userId == null && !signedIn;
+    final generation = ++_generation;
+    if (userId == null) {
+      Future.microtask(() {
+        if (generation == _generation) _status(AccountSync.idle);
+      });
+      return _guest ? const [] : readGuest(prefs);
+    }
+    Future.microtask(() => _syncAccount(userId, generation));
+    return const [];
+  }
+
+  /// The guest store (also read by the sign-in merge).
+  static List<FavoriteEntry> readGuest(SharedPreferences prefs) {
     final v2 = prefs.getString(storageKey);
     final legacy = v2 == null;
     final raw = v2 ?? prefs.getString(legacyStorageKey);
@@ -179,6 +234,84 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
     }
   }
 
+  bool _live(int generation) => generation == _generation;
+
+  void _status(AccountSync next) {
+    final notifier = ref.read(favoritesSyncProvider.notifier);
+    if (notifier.state != next) notifier.state = next;
+  }
+
+  void _notify(Object error) => postAccountNotice(ref, error);
+
+  /// Merge the guest list, then load the server list. Safe to run again:
+  /// every step is idempotent.
+  Future<void> _syncAccount(int userId, int generation) async {
+    if (!_live(generation)) return;
+    _status(AccountSync.loading);
+    final prefs = ref.read(sharedPreferencesProvider);
+    final meta = _readMeta(prefs, userId);
+    final guest = readGuest(prefs);
+    final done = <int>{};
+    // Oldest first, so the server's newest-first order matches the guest's.
+    for (final entry in guest.reversed) {
+      if (!_live(generation)) return;
+      try {
+        await _api.addFavorite(entry.id);
+        done.add(entry.id);
+        meta.putIfAbsent(entry.id, () => entry);
+      } catch (error) {
+        if (isSessionGone(error)) return;
+        if (isPermanentRejection(error)) done.add(entry.id);
+      }
+    }
+    if (done.isNotEmpty) {
+      final rest = [
+        for (final item in readGuest(prefs))
+          if (!done.contains(item.id)) item,
+      ];
+      await _writeGuest(prefs, rest);
+      await _writeMeta(prefs, userId, meta);
+    }
+    if (!_live(generation)) return;
+    await _load(userId, generation, meta);
+  }
+
+  Future<void> _load(
+    int userId,
+    int generation,
+    Map<int, FavoriteEntry> meta,
+  ) async {
+    try {
+      final cards = await _api.favorites();
+      if (!_live(generation)) return;
+      state = [
+        for (final card in cards.take(max)) _withMeta(card, meta[card.id]),
+      ];
+      _status(AccountSync.idle);
+    } catch (error) {
+      if (!_live(generation)) return;
+      _status(AccountSync.failed);
+    }
+  }
+
+  /// Loads the signed-in list again (the «إعادة المحاولة» action).
+  Future<void> refresh() async {
+    final userId = _userId;
+    if (userId == null) return;
+    await _syncAccount(userId, _generation);
+  }
+
+  static FavoriteEntry _withMeta(ProductCardModel card, FavoriteEntry? meta) {
+    return FavoriteEntry(
+      card: card,
+      favoritedPriceSyp: meta?.favoritedPriceSyp,
+      favoritedAt: meta?.favoritedAt,
+      categoryId: meta?.categoryId,
+      categoryName: meta?.categoryName,
+      shareUrl: meta?.shareUrl,
+    );
+  }
+
   bool contains(int id) => state.any((item) => item.id == id);
 
   /// Adds [card] first, or removes it when saved. Returns true when added.
@@ -189,6 +322,7 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
     String? shareUrl,
     DateTime? now,
   }) async {
+    if (_guest) return false;
     if (contains(card.id)) {
       await remove(card.id);
       return false;
@@ -204,20 +338,66 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
       categoryName: categoryName,
       shareUrl: shareUrl,
     );
+    if (_signedIn) {
+      await _addOnServer(entry, 0);
+      return true;
+    }
     await _save([entry, ...state].take(max).toList());
     return true;
   }
 
-  Future<void> remove(int id) => _save([
-    for (final item in state)
-      if (item.id != id) item,
-  ]);
+  Future<void> remove(int id) async {
+    if (_guest) return;
+    if (!_signedIn) {
+      return _save([
+        for (final item in state)
+          if (item.id != id) item,
+      ]);
+    }
+    final index = state.indexWhere((item) => item.id == id);
+    if (index < 0) return;
+    final removed = state[index];
+    final generation = _generation;
+    state = [...state]..removeAt(index);
+    try {
+      await _api.removeFavorite(id);
+    } catch (error) {
+      if (!_live(generation)) return;
+      if (!contains(id)) {
+        state = [...state]..insert(index.clamp(0, state.length), removed);
+      }
+      _notify(error);
+    }
+  }
 
   /// Puts a removed [entry] back at [index] («تراجع»).
   Future<void> insertAt(FavoriteEntry entry, int index) {
-    if (contains(entry.id)) return Future.value();
+    if (_guest || contains(entry.id)) return Future.value();
+    if (_signedIn) return _addOnServer(entry, index);
     final next = [...state]..insert(index.clamp(0, state.length), entry);
     return _save(next.take(max).toList());
+  }
+
+  Future<void> _addOnServer(FavoriteEntry entry, int index) async {
+    final userId = _userId!;
+    final generation = _generation;
+    state = ([
+      ...state,
+    ]..insert(index.clamp(0, state.length), entry)).take(max).toList();
+    try {
+      await _api.addFavorite(entry.id);
+      if (!_live(generation)) return;
+      final prefs = ref.read(sharedPreferencesProvider);
+      final meta = _readMeta(prefs, userId)..[entry.id] = entry;
+      await _writeMeta(prefs, userId, meta);
+    } catch (error) {
+      if (!_live(generation)) return;
+      state = [
+        for (final item in state)
+          if (item.id != entry.id) item,
+      ];
+      _notify(error);
+    }
   }
 
   /// Fills in what a card payload lacks (category, share link).
@@ -227,6 +407,7 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
     String? categoryName,
     String? shareUrl,
   }) {
+    if (_guest) return Future.value();
     var changed = false;
     final next = <FavoriteEntry>[];
     for (final item in state) {
@@ -245,19 +426,83 @@ class FavoriteEntriesController extends Notifier<List<FavoriteEntry>> {
           updated.shareUrl != item.shareUrl;
       next.add(updated);
     }
-    return changed ? _save(next) : Future.value();
+    if (!changed) return Future.value();
+    if (!_signedIn) return _save(next);
+    state = next;
+    final prefs = ref.read(sharedPreferencesProvider);
+    final userId = _userId!;
+    final meta = _readMeta(prefs, userId);
+    for (final item in next) {
+      if (item.id == id) meta[id] = item;
+    }
+    return _writeMeta(prefs, userId, meta);
   }
 
-  Future<void> clear() => _save(const []);
+  Future<void> clear() async {
+    if (_guest) return;
+    if (!_signedIn) return _save(const []);
+    final generation = _generation;
+    final ids = [for (final item in state) item.id];
+    state = const [];
+    var failed = false;
+    for (final id in ids) {
+      try {
+        await _api.removeFavorite(id);
+      } catch (error) {
+        if (!failed) _notify(error);
+        failed = true;
+        if (isSessionGone(error)) return;
+      }
+    }
+    if (failed && _live(generation)) await refresh();
+  }
 
   Future<void> _save(List<FavoriteEntry> next) async {
     state = next;
-    final prefs = ref.read(sharedPreferencesProvider);
+    await _writeGuest(ref.read(sharedPreferencesProvider), next);
+  }
+
+  static Future<void> _writeGuest(
+    SharedPreferences prefs,
+    List<FavoriteEntry> next,
+  ) async {
     await prefs.setString(
       storageKey,
       jsonEncode([for (final item in next) item.toJson()]),
     );
     await prefs.remove(legacyStorageKey);
+  }
+
+  static Map<int, FavoriteEntry> _readMeta(
+    SharedPreferences prefs,
+    int userId,
+  ) {
+    final raw = prefs.getString(metaKey(userId));
+    final out = <int, FavoriteEntry>{};
+    if (raw == null || raw.isEmpty) return out;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return out;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final entry = FavoriteEntry.fromJson(item);
+        if (entry != null) out[entry.id] = entry;
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<void> _writeMeta(
+    SharedPreferences prefs,
+    int userId,
+    Map<int, FavoriteEntry> meta,
+  ) async {
+    final items = meta.values.toList();
+    final kept = items.length > max ? items.sublist(items.length - max) : items;
+    await prefs.setString(
+      metaKey(userId),
+      jsonEncode([for (final item in kept) item.toJson()]),
+    );
   }
 }
 

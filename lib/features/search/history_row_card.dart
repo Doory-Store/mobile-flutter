@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,8 +14,10 @@ import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
+import '../auth/account_gate.dart';
 import '../product/add_to_cart.dart';
 import 'browsing_history.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// A browsing-history row after Trendyol's capture: image at the start, the
 /// seller with trash and heart, a one-line title, the rating, the price block,
@@ -48,7 +49,9 @@ class _HistoryRowCardState extends ConsumerState<HistoryRowCard> {
   ProductCardModel get _card => widget.entry.card;
 
   Future<void> _toggleFavorite(bool saved) async {
-    // BACKEND: AVAILABLE POST /favorites, DELETE /favorites/{product_id} (auth; favorites stay on device for now)
+    // BACKEND: AVAILABLE POST /favorites, DELETE /favorites/{product_id} (auth; signed-in buyers only: guests go to login, then it is saved)
+    final pending = saved ? null : PendingFavorite(_card);
+    if (!requireAccount(context, ref, then: pending)) return;
     await ref.read(favoritesProvider.notifier).toggle(_card);
     if (!mounted) return;
     showToast(
@@ -139,7 +142,7 @@ class _HistoryRowCardState extends ConsumerState<HistoryRowCard> {
                     height: 116,
                     child: _card.photoUrl == null
                         ? const _NoPhoto()
-                        : CachedNetworkImage(
+                        : SafeNetworkImage(
                             imageUrl: _card.photoUrl!,
                             fit: BoxFit.cover,
                             memCacheWidth: 246,
