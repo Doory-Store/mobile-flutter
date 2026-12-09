@@ -35,6 +35,8 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     required this.children,
     this.rootCategoryId,
     this.rootCategoryName,
+    this.storeId,
+    this.searchQuery,
     super.key,
   });
 
@@ -44,6 +46,12 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
   final int? rootCategoryId;
   final String? rootCategoryName;
 
+  /// Store page scope: the live count is this store's (`store={id}`).
+  final int? storeId;
+
+  /// Store page in-store search: the live count uses `GET /search?q`.
+  final String? searchQuery;
+
   static Future<ListingFilters?> open(
     BuildContext context, {
     required ListingFilters initial,
@@ -51,6 +59,8 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     required List<CategoryNode> children,
     int? rootCategoryId,
     String? rootCategoryName,
+    int? storeId,
+    String? searchQuery,
   }) {
     return Navigator.of(context, rootNavigator: true).push<ListingFilters>(
       MaterialPageRoute(
@@ -61,6 +71,8 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
           children: children,
           rootCategoryId: rootCategoryId,
           rootCategoryName: rootCategoryName,
+          storeId: storeId,
+          searchQuery: searchQuery,
         ),
       ),
     );
@@ -117,23 +129,32 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     final cancel = CancelToken();
     _countCancel = cancel;
     setState(() => _counting = true);
-    final result = await ref
-        .read(catalogRepositoryProvider)
-        .products(
-          ProductsQuery(
-            categoryId: _draft.categoryId ?? widget.rootCategoryId,
-            sort: widget.sort,
-            minPriceSyp: _draft.minPrice,
-            maxPriceSyp: _draft.maxPrice,
-            page: 1,
-            perPage: 1,
-          ),
-        );
+    final query = ProductsQuery(
+      categoryId: _draft.categoryId ?? widget.rootCategoryId,
+      store: widget.storeId?.toString(),
+      sort: widget.sort,
+      minPriceSyp: _draft.minPrice,
+      maxPriceSyp: _draft.maxPrice,
+      page: 1,
+      perPage: 1,
+      q: widget.searchQuery,
+    );
+    final search = widget.searchQuery?.trim().isNotEmpty ?? false;
+    final int? total;
+    if (search) {
+      final result = await ref.read(searchRepositoryProvider).search(query);
+      total = switch (result) {
+        RepoOk<SearchPage>(:final data) => data.meta.total,
+        _ => null,
+      };
+    } else {
+      final result = await ref.read(catalogRepositoryProvider).products(query);
+      total = switch (result) {
+        RepoOk<ProductPage>(:final data) => data.meta.total,
+        _ => null,
+      };
+    }
     if (!mounted || cancel.isCancelled) return;
-    final total = switch (result) {
-      RepoOk<ProductPage>(:final data) => data.meta.total,
-      _ => null,
-    };
     setState(() {
       _counting = false;
       _liveTotal = total;
@@ -255,19 +276,22 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
       children: [
         for (final row in groups)
           _GroupTile(row: row, onTap: () => setState(() => _group = row.group)),
-        InkWell(
-          onTap: () => setState(() => _more = !_more),
-          child: SizedBox(
-            height: 56,
-            child: Center(
-              child: Text(
-                CatalogStrings.moreFilters,
-                style: DooryTypography.labelStrong(context)
-                    .copyWith(color: DooryColors.primary, fontSize: 14),
+        // Once tapped, the button goes and only the extra rows stay.
+        if (!_more)
+          InkWell(
+            key: const ValueKey('filter-more'),
+            onTap: () => setState(() => _more = true),
+            child: SizedBox(
+              height: 56,
+              child: Center(
+                child: Text(
+                  CatalogStrings.moreFilters,
+                  style: DooryTypography.labelStrong(context)
+                      .copyWith(color: DooryColors.primary, fontSize: 14),
+                ),
               ),
             ),
           ),
-        ),
         if (_more)
           for (final row in extra) _GroupTile(row: row, onTap: () {}),
         const ColoredBox(

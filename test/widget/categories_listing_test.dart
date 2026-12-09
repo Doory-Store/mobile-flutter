@@ -199,6 +199,30 @@ void main() {
       expect(find.text(CatalogStrings.brand), findsOneWidget);
       expect(find.text(CatalogStrings.unsupported), findsWidgets);
       expect(find.text(CatalogStrings.showResultsCount(2)), findsOneWidget);
+      // «مزيد من الفلاتر»: shown once, gone after the tap, extra rows stay.
+      final more = find.byKey(const ValueKey('filter-more'));
+      expect(more, findsOneWidget);
+      expect(find.text(CatalogStrings.moreFilters), findsOneWidget);
+      expect(find.text(CatalogStrings.gender), findsNothing);
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(more, findsNothing);
+      expect(find.text(CatalogStrings.moreFilters), findsNothing);
+      for (final label in [
+        CatalogStrings.gender,
+        CatalogStrings.promo,
+        CatalogStrings.campaign,
+        CatalogStrings.size,
+        CatalogStrings.color,
+        CatalogStrings.discounted,
+        CatalogStrings.productType,
+      ]) {
+        await tester.ensureVisible(find.text(label));
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      await tester.ensureVisible(find.text(CatalogStrings.price).last);
+      await tester.pumpAndSettle();
       await tester.tap(find.text(CatalogStrings.price).last);
       await tester.pumpAndSettle();
       expect(find.text(CatalogStrings.minPrice), findsWidgets);
