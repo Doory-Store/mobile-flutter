@@ -2,17 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/l10n/checkout_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../data/account/address_marks.dart';
 import '../../data/models/commerce_models.dart';
 import '../../data/repositories/commerce/commerce_contracts.dart';
 import '../account/account_providers.dart';
+import 'address_mark_note.dart';
 
-/// Add (`id == null`) or edit an address: label, city, neighborhood,
-/// landmark. Map pinning names its endpoint and is not wired.
+/// Add (`id == null`) or edit an address: «اسم العنوان» (plain text,
+/// `label`), city, neighborhood, «وصف المكان» (`landmark`) and the
+/// device-only «علامة مميزة» (MD-25). Map pinning is not wired.
 class AddressFormScreen extends ConsumerStatefulWidget {
   const AddressFormScreen({this.id, super.key});
 
@@ -30,14 +34,14 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   BuyerAddress? _original;
   bool _busy = false;
   bool _seeded = false;
-  String _labelChoice = 'المنزل';
-
-  static const _labels = ['المنزل', 'العمل', 'أخرى'];
+  // «علامة مميزة», BACKEND: MISSING (device only, MD-25).
+  final _mark = TextEditingController();
 
   @override
   void dispose() {
     _label.dispose();
     _landmark.dispose();
+    _mark.dispose();
     super.dispose();
   }
 
@@ -48,13 +52,8 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     final address = items.where((item) => item.id == widget.id).firstOrNull;
     if (address == null) return;
     _original = address;
-    final label = address.label ?? '';
-    if (_labels.contains(label)) {
-      _labelChoice = label;
-    } else {
-      _labelChoice = 'أخرى';
-      _label.text = label;
-    }
+    _label.text = address.label ?? '';
+    _mark.text = ref.read(addressMarksProvider.notifier).of(address.id);
     _landmark.text = address.landmark ?? '';
     _hood = hoods.where((h) => h.id == address.neighborhoodId).firstOrNull;
   }
@@ -75,20 +74,34 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
       return;
     }
     setState(() => _busy = true);
-    final label = _labelChoice == 'أخرى' ? _label.text.trim() : _labelChoice;
+    final label = _label.text.trim();
+    final before = {
+      for (final item in ref.read(addressesProvider).asData?.value ?? const [])
+        item.id,
+    };
+    final marks = ref.read(addressMarksProvider.notifier);
+    final addresses = ref.read(addressesProvider.notifier);
     final base =
         _original ?? const BuyerAddress(id: 0, lat: 34.7324, lng: 36.7137);
     try {
-      await ref
-          .read(addressesProvider.notifier)
-          .save(
-            base.copyWith(
-              label: label.isEmpty ? 'أخرى' : label,
-              landmark: _landmark.text.trim(),
-              neighborhoodId: _hood!.id,
-              neighborhoodName: _hood!.name,
-            ),
-          );
+      final saved = await addresses.save(
+        base.copyWith(
+          label: label,
+          landmark: _landmark.text.trim(),
+          neighborhoodId: _hood!.id,
+          neighborhoodName: _hood!.name,
+        ),
+      );
+      final added = [
+        for (final item in saved)
+          if (!before.contains(item.id)) item.id,
+      ];
+      final id =
+          _original?.id ??
+          (added.isEmpty ? null : added.reduce((a, b) => a > b ? a : b));
+      if (id != null) {
+        await marks.set(id, _mark.text);
+      }
       if (!mounted) return;
       showToast(context, ShopStrings.addressSaved);
       context.pop();
@@ -120,31 +133,14 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
             const SizedBox(height: 12),
             SectionCard(
               title: ShopStrings.addressLabel,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final label in _labels)
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: _labelChoice == label,
-                          onSelected: (_) =>
-                              setState(() => _labelChoice = label),
-                        ),
-                    ],
-                  ),
-                  if (_labelChoice == 'أخرى') ...[
-                    const SizedBox(height: 12),
-                    DooryTextField(
-                      label: ShopStrings.customLabel,
-                      controller: _label,
-                      hint: ShopStrings.customLabelHint,
-                      maxLength: 30,
-                    ),
-                  ],
-                ],
+              // BACKEND: AVAILABLE. `label` on POST/PATCH /addresses (max 80).
+              child: DooryTextField(
+                key: const ValueKey('address-label'),
+                label:
+                    '${CheckoutStrings.addressName} (${CheckoutStrings.optional})',
+                controller: _label,
+                hint: CheckoutStrings.addressNameHint,
+                maxLength: 80,
               ),
             ),
             SectionCard(
@@ -173,6 +169,18 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                         ? ShopStrings.landmarkInvalid
                         : null,
                   ),
+                  const SizedBox(height: 12),
+                  // BACKEND: MISSING. No server field; kept on the phone.
+                  DooryTextField(
+                    key: const ValueKey('address-mark'),
+                    label:
+                        '${CheckoutStrings.addressMark} (${CheckoutStrings.optional})',
+                    controller: _mark,
+                    hint: CheckoutStrings.addressMarkHint,
+                    maxLength: AddressMarksController.maxLength,
+                  ),
+                  const SizedBox(height: 4),
+                  const AddressMarkNote(),
                   TextButton.icon(
                     onPressed: () => showNotWired(
                       context,
