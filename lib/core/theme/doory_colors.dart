@@ -40,6 +40,21 @@ abstract final class DooryColors {
   static const tileCyan = Color(0xFF1F7B8E);
   static const tileViolet = Color(0xFF4A3D78);
 
+  /// Home (MD-27): «عروض اليوم» peach and «وصل حديثًا» teal gradients, the
+  /// sample banner gradient and the pressed category chip.
+  static const homeDealsTop = Color(0xFFFBD7BA);
+  static const homeDealsBottom = Color(0xFFFFF5ED);
+  static const homeDealsPillBorder = Color(0xFFF1CDB0);
+  static const homeNewTop = Color(0xFFCDEBE9);
+  static const homeNewBottom = Color(0xFFF3FBFA);
+  static const homeBannerStart = Color(0xFFAF2C00);
+  static const homeBannerEnd = Color(0xFFFC891F);
+  static const homeChipPressed = Color(0xFFFBDFC9);
+
   static const shadowCard = Color(0x14000000);
   static const shadowFavorite = Color(0x33000000);
+
+  /// Review marker: card pieces the server does not provide yet
+  /// (`BACKEND: MISSING`). Remove once the data exists.
+  static const backendMissing = Color(0xFFFF0000);
 }

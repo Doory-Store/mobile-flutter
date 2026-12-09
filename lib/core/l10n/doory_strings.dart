@@ -3,13 +3,15 @@ abstract final class DooryStrings {
   static const appName = 'دوري';
   static const tabHome = 'الرئيسية';
   static const tabCategories = 'الفئات';
-  static const tabFavorites = 'المفضلة';
+  static const tabFavorites = 'المفضلات';
   static const tabCart = 'السلة';
   static const tabAccount = 'حسابي';
   static const searchHint = 'ابحث عن منتج أو فئة';
   static const searchAction = 'بحث';
   static const viewAll = 'عرض الكل';
   static const browseCategories = 'تصفّح الفئات';
+  static const allCategories = 'كل الفئات';
+  static const newBadge = 'جديد';
   static const featured = 'مختارات';
   static const latest = 'وصل حديثًا';
   static const recentlyViewed = 'شاهدته مؤخرًا';

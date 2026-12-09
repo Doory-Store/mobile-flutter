@@ -24,7 +24,7 @@ abstract final class ShopStrings {
   static const couponHint = 'أدخل رمز القسيمة';
   static const couponApplied = 'تم تطبيق القسيمة';
   static const removeCoupon = 'إزالة القسيمة';
-  static const proceedToCheckout = 'متابعة الطلب';
+  static const proceedToCheckout = 'إتمام الطلب';
   static const unpricedNote =
       'بعض المنتجات بلا سعر معروض، لذلك لا يمكن حساب الإجمالي بدقة بعد.';
   static const blockedNote =
@@ -71,6 +71,9 @@ abstract final class ShopStrings {
   static const follow = 'متابعة المتجر';
   static const following = 'تتابعه';
   static const followedLocal = 'تمت متابعة المتجر على هذا الجهاز';
+  static const followed = 'تمت متابعة المتجر';
+  static const cartAddFailed = 'تعذّرت الإضافة إلى السلة. حاول مرة أخرى.';
+  static const couponFailed = 'تعذّر تطبيق القسيمة. حاول مرة أخرى.';
   static const unfollowed = 'أُلغيت متابعة المتجر';
   static const messageStore = 'مراسلة المتجر';
   static const storeNoProducts = 'لا توجد منتجات في هذا المتجر حاليًا';

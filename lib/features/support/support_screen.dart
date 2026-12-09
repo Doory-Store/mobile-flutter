@@ -129,9 +129,8 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                     color: DooryColors.primaryStrong,
                   ),
                   title: const Text(ShopStrings.newTicket),
-                  onTap: () => context.push(
-                    signedIn ? '/support/new' : '/login?next=/support/new',
-                  ),
+                  // Guests are sent to login and back by the router.
+                  onTap: () => context.push('/support/new'),
                 ),
               ],
             ),

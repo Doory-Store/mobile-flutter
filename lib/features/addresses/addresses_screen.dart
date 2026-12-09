@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/l10n/checkout_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../data/account/address_marks.dart';
 import '../../data/models/commerce_models.dart';
 import '../account/account_providers.dart';
 
@@ -64,6 +66,7 @@ class _AddressCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(addressesProvider.notifier);
+    final mark = ref.watch(addressMarksProvider)[address.id];
     return SectionCard(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 8),
       child: Column(
@@ -105,7 +108,9 @@ class _AddressCard extends ConsumerWidget {
                         destructive: true,
                       );
                       if (!ok) return;
+                      final marks = ref.read(addressMarksProvider.notifier);
                       await controller.delete(address.id);
+                      await marks.remove(address.id);
                       if (context.mounted) {
                         showToast(context, ShopStrings.addressDeleted);
                       }
@@ -131,6 +136,19 @@ class _AddressCard extends ConsumerWidget {
           ),
           const SizedBox(height: 4),
           Text(address.summary, style: DooryTypography.body(context)),
+          // «علامة مميزة» lives on the phone only (BACKEND: MISSING, MD-25).
+          if (mark != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 2),
+              child: Text(
+                '${CheckoutStrings.addressMark}: $mark',
+                key: ValueKey('address-mark-${address.id}'),
+                style: DooryTypography.cardMeta(
+                  context,
+                  color: DooryColors.textSecondary,
+                ),
+              ),
+            ),
         ],
       ),
     );

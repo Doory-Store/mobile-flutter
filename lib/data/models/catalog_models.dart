@@ -1,4 +1,5 @@
 import 'buyer_dto.dart';
+import 'home_models.dart';
 
 class ProductCardModel {
   const ProductCardModel({
@@ -14,6 +15,14 @@ class ProductCardModel {
     this.canPurchase = true,
     this.averageRating,
     this.reviewsCount = 0,
+    this.brandName,
+    this.brandVerified = false,
+    this.compareAtSyp,
+    this.discountPercent,
+    this.badgeLabels = const [],
+    this.viewers,
+    this.favoritesCount,
+    this.galleryUrls = const [],
     this.sample = false,
   });
 
@@ -21,6 +30,13 @@ class ProductCardModel {
   final String slug;
   final String name;
   final String? photoUrl;
+
+  /// Every photo of the product, when known. Card payloads carry only
+  /// `photo`; the list is filled from the detail's `photos` (product page
+  /// heart, history, Favorites rows).
+  // BACKEND: MISSING `photos[]` on card payloads (GET /products, /home,
+  // /stores/{slug}, /favorites); only GET /products/{id} returns `photos`.
+  final List<String> galleryUrls;
   final String? storeName;
   final String? storeSlug;
   final bool available;
@@ -29,9 +45,56 @@ class ProductCardModel {
   final bool canPurchase;
   final double? averageRating;
   final int reviewsCount;
+
+  /// `brand_name` / `brand_verified` from the card payload.
+  final String? brandName;
+  final bool brandVerified;
+
+  /// `compare_at_syp` / `discount_percent`: a genuine struck price, if any.
+  final int? compareAtSyp;
+  final int? discountPercent;
+
+  /// `badges[].label`, for example «منتج محلي».
+  final List<String> badgeLabels;
+
+  /// `viewer_activity`: how many people looked at it recently.
+  final ViewerActivity? viewers;
+
+  /// How many buyers favourited it. Null means the server has no count
+  /// (show a red sample); 0 hides the line.
+  // BACKEND: MISSING `favorites_count` on GET /products, /home, /search.
+  final int? favoritesCount;
   final bool sample;
 
   String get ref => slug.isEmpty ? '$id' : slug;
+
+  /// Photos for an in-card gallery: the full list, else the card photo.
+  List<String> get imageUrls {
+    if (galleryUrls.isNotEmpty) return galleryUrls;
+    final photo = photoUrl;
+    return photo == null ? const [] : [photo];
+  }
+
+  /// The bold lead-in on the card: brand first, store as a fallback.
+  String? get sellerLabel => brandName ?? storeName;
+
+  /// A struck compare-at price shows only when it is real and higher.
+  bool get hasDiscount {
+    final price = priceSyp;
+    final compare = compareAtSyp;
+    return price != null &&
+        compare != null &&
+        compare > price &&
+        (discountPercent ?? 0) > 0;
+  }
+}
+
+/// Unique viewers over the last [windowHours] hours.
+class ViewerActivity {
+  const ViewerActivity({required this.count, required this.windowHours});
+
+  final int count;
+  final int windowHours;
 }
 
 class ProductOptionModel {
@@ -68,7 +131,10 @@ class ProductDetailModel {
     this.available = true,
     this.averageRating,
     this.reviewsCount = 0,
+    this.viewers,
     this.shareUrl,
+    this.storeFollowersCount,
+    this.storeVerified,
     this.sample = false,
   });
 
@@ -79,6 +145,15 @@ class ProductDetailModel {
   final int? storeId;
   final String? storeName;
   final String? storeSlug;
+
+  /// `store.followers_count` on GET /products/{id}.
+  // BACKEND: AVAILABLE GET /products/{id} → store.followers_count
+  final int? storeFollowersCount;
+
+  /// Verified-seller flag. Always null for now: neither GET /products/{id}
+  /// nor GET /stores/{slug} returns one (only `brand_verified`).
+  // BACKEND: MISSING store verified flag (e.g. store.is_verified)
+  final bool? storeVerified;
   final int? categoryId;
   final String? categoryName;
   final String? categorySlug;
@@ -90,6 +165,9 @@ class ProductDetailModel {
   final bool available;
   final double? averageRating;
   final int reviewsCount;
+
+  /// `viewer_activity` on GET /products/{id}.
+  final ViewerActivity? viewers;
   final String? shareUrl;
   final bool sample;
 
@@ -107,6 +185,8 @@ class ProductDetailModel {
       canPurchase: canPurchase,
       averageRating: averageRating,
       reviewsCount: reviewsCount,
+      viewers: viewers,
+      galleryUrls: photoUrls,
       sample: sample,
     );
   }
@@ -192,6 +272,7 @@ class StoreModel {
     this.averageRating,
     this.reviewsCount,
     this.products = const [],
+    this.productsMeta,
     this.sample = false,
   });
 
@@ -205,6 +286,9 @@ class StoreModel {
   final double? averageRating;
   final int? reviewsCount;
   final List<ProductCardModel> products;
+
+  /// Paging of [products] (`products.meta`); null on samples.
+  final PageInfo? productsMeta;
   final bool sample;
 }
 
@@ -214,6 +298,10 @@ class HomeContent {
     this.featured = const [],
     this.latest = const [],
     this.recentlyViewed = const [],
+    this.banners = const [],
+    this.brands = const [],
+    this.flashSaleProducts = const [],
+    this.flashSaleEndsAt,
     this.sample = false,
   });
 
@@ -221,7 +309,36 @@ class HomeContent {
   final List<ProductCardModel> featured;
   final List<ProductCardModel> latest;
   final List<ProductCardModel> recentlyViewed;
+
+  /// `banners[]` (Home promo carousel).
+  final List<HomeBanner> banners;
+
+  /// `brands[]` in the curated `brands_row` order.
+  final List<BrandTile> brands;
+
+  /// `flash_sale_products[]` and `flash_sales[0].ends_at` («عروض اليوم»).
+  final List<ProductCardModel> flashSaleProducts;
+  final DateTime? flashSaleEndsAt;
   final bool sample;
+
+  HomeContent copyWith({
+    List<HomeBanner>? banners,
+    List<BrandTile>? brands,
+    List<ProductCardModel>? flashSaleProducts,
+    DateTime? flashSaleEndsAt,
+  }) {
+    return HomeContent(
+      deliveryMessage: deliveryMessage,
+      featured: featured,
+      latest: latest,
+      recentlyViewed: recentlyViewed,
+      banners: banners ?? this.banners,
+      brands: brands ?? this.brands,
+      flashSaleProducts: flashSaleProducts ?? this.flashSaleProducts,
+      flashSaleEndsAt: flashSaleEndsAt ?? this.flashSaleEndsAt,
+      sample: sample,
+    );
+  }
 }
 
 class HealthReport {
@@ -288,8 +405,21 @@ ProductCardModel? mapCard(ProductCardDto dto, {bool sample = false}) {
     canPurchase: dto.canPurchase ?? true,
     averageRating: dto.averageRating,
     reviewsCount: dto.reviewsCount ?? 0,
+    brandName: dto.brandName,
+    brandVerified: dto.brandVerified ?? false,
+    compareAtSyp: dto.compareAtSyp,
+    discountPercent: dto.discountPercent,
+    badgeLabels: dto.badges ?? const [],
+    viewers: _mapViewers(dto.viewerActivity),
     sample: sample,
   );
+}
+
+ViewerActivity? _mapViewers(ViewerActivityDto? dto) {
+  final count = dto?.count;
+  final hours = dto?.windowHours;
+  if (count == null || count <= 0 || hours == null || hours <= 0) return null;
+  return ViewerActivity(count: count, windowHours: hours);
 }
 
 List<ProductCardModel> mapCards(
@@ -333,7 +463,11 @@ HomeContent mapHome(HomeDto dto, {bool sample = false}) {
   );
 }
 
-ProductDetailModel? mapDetail(ProductDetailDto dto, {bool sample = false}) {
+ProductDetailModel? mapDetail(
+  ProductDetailDto dto, {
+  bool sample = false,
+  int? storeFollowersCount,
+}) {
   final id = dto.id;
   final name = dto.name;
   if (id == null || name == null || name.isEmpty) return null;
@@ -366,9 +500,22 @@ ProductDetailModel? mapDetail(ProductDetailDto dto, {bool sample = false}) {
     available: dto.available ?? true,
     averageRating: dto.averageRating,
     reviewsCount: dto.reviewsCount ?? 0,
+    viewers: _mapViewers(dto.viewerActivity),
     shareUrl: dto.share?.url,
+    storeFollowersCount: storeFollowersCount,
     sample: sample,
   );
+}
+
+/// `store.followers_count` from a raw GET /products/{id} body (not in
+/// [StoreRefDto], so read here without regenerating the DTOs).
+int? storeFollowersFromRaw(Map<dynamic, dynamic> raw) {
+  final store = raw['store'];
+  if (store is! Map) return null;
+  final value = store['followers_count'];
+  if (value is num) return value < 0 ? null : value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }
 
 List<CategoryNode> buildCategoryTree(List<CategoryDto> flat) {
@@ -453,6 +600,14 @@ StoreModel? mapStore(StoreDto dto, {bool sample = false}) {
     averageRating: dto.averageRating,
     reviewsCount: dto.reviewsCount,
     products: mapCards(page?.data, sample: sample),
+    productsMeta: page?.meta == null
+        ? null
+        : mapMeta(
+            page!.meta,
+            fallbackPage: 1,
+            fallbackPerPage: 20,
+            itemCount: page.data?.length ?? 0,
+          ),
     sample: sample,
   );
 }

@@ -2,18 +2,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/doory_strings.dart';
+import '../../core/l10n/search_strings.dart';
 import '../notifications/notification_bell.dart';
 import '../../core/routing/home_collection.dart';
 import '../../core/routing/nav.dart';
+import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_tokens.dart';
 import '../../core/theme/doory_typography.dart';
-import '../../core/widgets/category_avatar.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/ui_kit.dart';
 import '../../core/widgets/product_shelf.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../shell/tab_signal.dart';
+import 'home_banner_carousel.dart';
+import 'home_brands.dart';
+import 'home_categories.dart';
+import 'home_providers.dart';
+import 'home_sections.dart';
+import 'home_widgets.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -24,12 +32,10 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scroll = ScrollController();
-  final _search = TextEditingController();
 
   @override
   void dispose() {
     _scroll.dispose();
-    _search.dispose();
     super.dispose();
   }
 
@@ -37,6 +43,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.invalidate(homeProvider);
     ref.invalidate(categoriesProvider);
     ref.invalidate(metaStatusProvider);
+    ref.invalidate(homeDealsSampleProvider);
+    ref.invalidate(homeBundlesProvider);
+    ref.invalidate(homeFeedProvider);
     await ref.read(homeProvider.future);
   }
 
@@ -62,7 +71,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 112,
-        actions: const [NotificationBell()],
+        actions: [
+          // Centre the bell on the search field (not the whole 112 dp bar):
+          // a top inset of the wordmark line + the 8 dp gap moves its centre
+          // down by half of that, onto the field's centre line.
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: (MediaQuery.textScalerOf(context).scale(24) * 36 / 24 + 8)
+                  .clamp(0.0, 64.0)
+                  .toDouble(),
+            ),
+            child: const NotificationBell(),
+          ),
+        ],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -72,8 +93,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(height: 8),
             DoorySearchField(
-              controller: _search,
-              onSubmitted: (value) => pushSearch(context, value),
+              readOnly: true,
+              onTap: () => pushSearch(context),
+              showCamera: true,
+              onCameraTap: () => showNotWired(
+                context,
+                feature: SearchStrings.visualSearchFeature,
+              ),
             ),
           ],
         ),
@@ -105,7 +131,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-class _HomeBody extends StatelessWidget {
+/// Home (MD-27, Trendyol layout). Sections in this order:
+/// 1 category strip, 2 promo carousel, 3 «تسوق حسب الماركة», 4 «عروض اليوم»,
+/// 5 «مختارات», 6 «وصل حديثًا», 7 «مجموعات للتصفح», 8 «أشياء قد تعجبك»,
+/// 9 «فئات شائعة»; then the older Home pieces in their previous order
+/// (delivery promise, «شاهدته مؤخرًا», the offline demo mosaic, About,
+/// footer). The maintenance and offline notices stay on top.
+class _HomeBody extends ConsumerWidget {
   const _HomeBody({
     required this.scroll,
     required this.result,
@@ -121,7 +153,7 @@ class _HomeBody extends StatelessWidget {
   final Future<void> Function() onRetry;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final content = switch (result) {
       RepoOk<HomeContent>(:final data) => data,
       RepoUnavailable<HomeContent>(:final sample) => sample,
@@ -130,192 +162,116 @@ class _HomeBody extends StatelessWidget {
     final sample = result is RepoUnavailable<HomeContent> && content != null;
     final failed = content == null;
 
-    return ListView(
+    Widget box(Widget child) => SliverToBoxAdapter(child: child);
+
+    return CustomScrollView(
       controller: scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      children: [
+      slivers: [
         if (maintenance != null && maintenance!.maintenanceActive)
-          MaintenanceBanner(
-            message: (maintenance!.maintenanceMessageAr ?? '').isEmpty
-                ? DooryStrings.maintenanceFallback
-                : maintenance!.maintenanceMessageAr!,
+          box(
+            MaintenanceBanner(
+              message: (maintenance!.maintenanceMessageAr ?? '').isEmpty
+                  ? DooryStrings.maintenanceFallback
+                  : maintenance!.maintenanceMessageAr!,
+            ),
           ),
         if (failed)
-          StatusMessage(
-            title: switch (result) {
-              RepoRejected<HomeContent>(:final message) => message,
-              _ => DooryStrings.unavailable,
-            },
-            actionLabel: DooryStrings.retry,
-            onAction: () => onRetry(),
+          box(
+            StatusMessage(
+              title: switch (result) {
+                RepoRejected<HomeContent>(:final message) => message,
+                _ => DooryStrings.unavailable,
+              },
+              actionLabel: DooryStrings.retry,
+              onAction: () => onRetry(),
+            ),
           )
         else ...[
           if (sample)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const DemoLabel(),
-                  const SizedBox(height: 8),
-                  Text(
-                    DooryStrings.resultsMayBeSample,
-                    style: DooryTypography.label(context),
-                  ),
-                  TextButton(
-                    onPressed: () => onRetry(),
-                    child: const Text(DooryStrings.retry),
-                  ),
-                ],
-              ),
-            ),
-          if (content.deliveryMessage != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      content.deliveryMessage!,
-                      style: DooryTypography.labelStrong(context),
+            box(
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const DemoLabel(),
+                    const SizedBox(height: 8),
+                    Text(
+                      DooryStrings.resultsMayBeSample,
+                      style: DooryTypography.label(context),
                     ),
-                  ),
-                  if (sample) const DemoLabel(),
-                ],
+                    TextButton(
+                      onPressed: () => onRetry(),
+                      child: const Text(DooryStrings.retry),
+                    ),
+                  ],
+                ),
               ),
             ),
-          const SizedBox(height: 8),
-          _CategoryRail(categories: categories),
-          ProductShelf(
-            title: DooryStrings.featured,
-            products: content.featured,
-            sample: sample,
-            onViewAll: () => pushCollection(context, HomeCollection.featured),
-          ),
-          ProductShelf(
-            title: DooryStrings.latest,
-            products: content.latest,
-            sample: sample,
-            onViewAll: () => pushCollection(context, HomeCollection.latest),
-          ),
-          if (content.recentlyViewed.isNotEmpty)
-            ProductShelf(
-              title: DooryStrings.recentlyViewed,
-              products: content.recentlyViewed,
-              sample: sample,
-              onViewAll: () =>
-                  pushCollection(context, HomeCollection.recentlyViewed),
+          // 1
+          box(HomeCategoryStrip(categories: categories)),
+          // 2
+          box(HomeBannerCarousel(banners: content.banners)),
+          // 3
+          box(HomeBrandsRow(brands: content.brands)),
+          // 4
+          box(HomeDealsSection(content: content)),
+          // 5 BACKEND: AVAILABLE `GET /home` → `featured[]`.
+          box(
+            HomeProductSection(
+              title: DooryStrings.featured,
+              products: content.featured,
+              onViewAll: () => pushCollection(context, HomeCollection.featured),
             ),
-          if (sample) const _DemoMosaic(),
-          _PopularCategories(categories: categories),
-          const _About(),
-          const _Footer(),
+          ),
+          // 6 BACKEND: AVAILABLE `GET /home` → `latest[]`.
+          box(
+            HomeProductSection(
+              title: DooryStrings.latest,
+              products: content.latest,
+              tint: (DooryColors.homeNewTop, DooryColors.homeNewBottom),
+              onViewAll: () => pushCollection(context, HomeCollection.latest),
+            ),
+          ),
+          // 7
+          box(const HomeBundlesSection()),
+          // 8
+          ...homeFeedSlivers(context, ref),
+          // 9
+          box(HomePopularCategories(categories: categories)),
+          // Older Home pieces, kept in their previous relative order.
+          if (content.deliveryMessage != null)
+            box(
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        content.deliveryMessage!,
+                        style: DooryTypography.labelStrong(context),
+                      ),
+                    ),
+                    if (sample) const DemoLabel(),
+                  ],
+                ),
+              ),
+            ),
+          if (content.recentlyViewed.isNotEmpty)
+            box(
+              ProductShelf(
+                title: DooryStrings.recentlyViewed,
+                products: content.recentlyViewed,
+                sample: sample,
+                onViewAll: () => pushHistory(context),
+              ),
+            ),
+          if (sample) box(const _DemoMosaic()),
+          box(const _About()),
+          box(const _Footer()),
         ],
       ],
-    );
-  }
-}
-
-class _CategoryRail extends StatelessWidget {
-  const _CategoryRail({required this.categories});
-
-  final AsyncValue<RepoResult<List<CategoryNode>>> categories;
-
-  @override
-  Widget build(BuildContext context) {
-    final nodes = switch (categories.asData?.value) {
-      RepoOk<List<CategoryNode>>(:final data) => data,
-      RepoUnavailable<List<CategoryNode>>(:final sample) => sample ?? const [],
-      _ => const <CategoryNode>[],
-    };
-    if (categories.isLoading && nodes.isEmpty) {
-      return const Padding(
-        padding: EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 8),
-        child: SkeletonBox(height: 88),
-      );
-    }
-    if (nodes.isEmpty) return const SizedBox.shrink();
-    final pastels = DooryTokens.of(context).shortcutPastels;
-    return SizedBox(
-      height: 112,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 16,
-          vertical: 8,
-        ),
-        itemCount: nodes.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final node = nodes[index];
-          return SizedBox(
-            width: 88,
-            child: InkWell(
-              onTap: () => pushCategory(context, node.slug),
-              borderRadius: BorderRadius.circular(12),
-              child: Column(
-                children: [
-                  CategoryAvatar(
-                    name: node.name,
-                    imageUrl: node.imageUrl,
-                    size: 68,
-                    backgroundColor: pastels.toneAt(index),
-                    showBorder: true,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    node.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: DooryTypography.shortcut(context),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _PopularCategories extends StatelessWidget {
-  const _PopularCategories({required this.categories});
-
-  final AsyncValue<RepoResult<List<CategoryNode>>> categories;
-
-  @override
-  Widget build(BuildContext context) {
-    final nodes = switch (categories.asData?.value) {
-      RepoOk<List<CategoryNode>>(:final data) => data,
-      RepoUnavailable<List<CategoryNode>>(:final sample) => sample ?? const [],
-      _ => const <CategoryNode>[],
-    };
-    if (nodes.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            DooryStrings.popularCategories,
-            style: DooryTypography.shelf(context),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final node in nodes)
-                CategoryChip(
-                  node: node,
-                  onPressed: () => pushCategory(context, node.slug),
-                ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }
@@ -417,17 +373,40 @@ class _HomeSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget row(int count, double width, double height, double radius) {
+      return SizedBox(
+        height: height,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+          itemCount: count,
+          separatorBuilder: (context, index) => const SizedBox(width: 8),
+          itemBuilder: (context, index) =>
+              SkeletonBox(width: width, height: height, radius: radius),
+        ),
+      );
+    }
+
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsetsDirectional.all(16),
-      children: const [
-        SkeletonBox(height: 44, radius: 20),
-        SizedBox(height: 16),
-        SkeletonBox(height: 88),
-        SizedBox(height: 16),
-        SkeletonBox(height: 220),
-        SizedBox(height: 12),
-        SkeletonBox(height: 220),
+      padding: const EdgeInsetsDirectional.only(top: 12, bottom: 16),
+      children: [
+        row(6, 74, 64, 8),
+        const SizedBox(height: 16),
+        const Padding(
+          padding: EdgeInsetsDirectional.symmetric(horizontal: 8),
+          child: AspectRatio(
+            aspectRatio: 1 / 0.26,
+            child: SkeletonBox(height: double.infinity),
+          ),
+        ),
+        const SizedBox(height: 16),
+        row(4, 88, 64, 12),
+        const SizedBox(height: 16),
+        row(3, 132, 292, 8),
+        const SizedBox(height: 16),
+        row(3, 138, 301, 8),
       ],
     );
   }

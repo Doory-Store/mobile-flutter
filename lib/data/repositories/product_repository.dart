@@ -28,6 +28,7 @@ class ProductRepository {
         if (raw is! Map) throw const FormatException('product');
         final detail = mapDetail(
           ProductDetailDto.fromJson(Map<String, dynamic>.from(raw)),
+          storeFollowersCount: storeFollowersFromRaw(raw),
         );
         if (detail == null) throw const FormatException('product');
         return detail;

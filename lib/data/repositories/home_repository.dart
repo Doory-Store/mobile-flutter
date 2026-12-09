@@ -5,6 +5,7 @@ import '../../core/network/api_transport.dart';
 import '../demo/demo_data.dart';
 import '../models/buyer_dto.dart';
 import '../models/catalog_models.dart';
+import '../models/home_models.dart';
 import 'repo_result.dart';
 
 class HomeRepository {
@@ -20,7 +21,12 @@ class HomeRepository {
       request: () async {
         final raw = await _transport.get('/home', cancelToken: cancelToken);
         if (raw is! Map) throw const FormatException('home');
-        return mapHome(HomeDto.fromJson(Map<String, dynamic>.from(raw)));
+        final map = Map<String, dynamic>.from(raw);
+        return withHomeExtras(
+          mapHome(HomeDto.fromJson(map)),
+          map,
+          storageBase: storageBaseFor(_config.baseUrl),
+        );
       },
     );
   }

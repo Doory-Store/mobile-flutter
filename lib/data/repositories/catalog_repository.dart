@@ -5,6 +5,7 @@ import '../../core/network/api_transport.dart';
 import '../demo/demo_data.dart';
 import '../models/buyer_dto.dart';
 import '../models/catalog_models.dart';
+import '../models/home_models.dart';
 import '../models/product_query.dart';
 import 'repo_result.dart';
 
@@ -57,6 +58,39 @@ class CatalogRepository {
             dto.meta,
             fallbackPage: query.page,
             fallbackPerPage: query.perPage,
+            itemCount: items.length,
+          ),
+        );
+      },
+    );
+  }
+
+  /// `GET /brands?page=&per_page=` → `{catalog_brand_filter, data[], meta}`.
+  // BACKEND: AVAILABLE (live 9 Dec 2026: 11 brands).
+  Future<RepoResult<BrandPage>> brands({
+    int page = 1,
+    int perPage = 24,
+    CancelToken? cancelToken,
+  }) {
+    return runRequest<BrandPage>(
+      hasBaseUrl: _config.hasBaseUrl,
+      request: () async {
+        final raw = await _transport.get(
+          '/brands',
+          query: {'page': page < 1 ? 1 : page, 'per_page': perPage},
+          cancelToken: cancelToken,
+        );
+        if (raw is! Map) throw const FormatException('brands');
+        final items = parseBrands(raw['data']);
+        final meta = raw['meta'];
+        return BrandPage(
+          items: items,
+          meta: mapMeta(
+            meta is Map
+                ? PageMetaDto.fromJson(Map<String, dynamic>.from(meta))
+                : null,
+            fallbackPage: page,
+            fallbackPerPage: perPage,
             itemCount: items.length,
           ),
         );

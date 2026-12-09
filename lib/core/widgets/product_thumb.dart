@@ -1,7 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/doory_colors.dart';
+import 'safe_network_image.dart';
 
 /// Square product photo for list rows (cart, orders, favorites).
 class ProductThumb extends StatelessWidget {
@@ -27,7 +27,7 @@ class ProductThumb extends StatelessWidget {
         height: size,
         child: url == null || url!.isEmpty
             ? placeholder
-            : CachedNetworkImage(
+            : SafeNetworkImage(
                 imageUrl: url!,
                 fit: BoxFit.cover,
                 memCacheWidth: (size * 3).round(),

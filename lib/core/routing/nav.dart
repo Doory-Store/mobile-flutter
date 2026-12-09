@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/models/catalog_models.dart';
 import 'home_collection.dart';
 
 /// Prefix of the tab that owns [path], or empty when the route sits on Home.
@@ -16,9 +17,12 @@ String currentTabPrefix(BuildContext context) {
   return tabPrefixFrom(GoRouterState.of(context).uri.path);
 }
 
-void pushProduct(BuildContext context, String ref) {
+/// Opens the product page. The tapped [card] travels as the route `extra`, so
+/// browsing history can keep its struck price, discount, and brand (they are
+/// not on the detail payload). A deep link has no card.
+void pushProduct(BuildContext context, String ref, {ProductCardModel? card}) {
   final prefix = currentTabPrefix(context);
-  context.push('$prefix/p/$ref');
+  context.push('$prefix/p/$ref', extra: card);
 }
 
 void pushCategory(BuildContext context, String slug) {
@@ -26,9 +30,68 @@ void pushCategory(BuildContext context, String slug) {
   context.push('$prefix/c/$slug');
 }
 
+/// Opens the rail page (`CategoriesScreen`) with [slug]'s root selected.
+void pushCategoryBrowse(BuildContext context, String slug) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/browse?root=${Uri.encodeQueryComponent(slug)}');
+}
+
+/// Opens the rail page from any tab. `browse` lives only under `/categories`,
+/// so this switches to that tab (its landing stays underneath, so back works).
+void goCategoryBrowse(BuildContext context, String slug) {
+  context.go('/categories/browse?root=${Uri.encodeQueryComponent(slug)}');
+}
+
+/// «تسوق حسب الماركة» → one brand's listing (`GET /products?brand_id=`).
+void pushBrand(BuildContext context, int id, {String? name}) {
+  final prefix = currentTabPrefix(context);
+  final uri = Uri(
+    path: '$prefix/b/$id',
+    queryParameters: name == null || name.isEmpty ? null : {'name': name},
+  );
+  context.push(uri.toString());
+}
+
+/// «تسوق حسب الماركة» «عرض الكل» → every brand (`GET /brands`).
+void pushBrands(BuildContext context) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/brands');
+}
+
+void pushHistory(BuildContext context) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/history');
+}
+
+/// «منتجات مشابهة» for a saved product ([name] is the subtitle,
+/// [categoryId] saves a lookup when it is already known).
+void pushSimilar(
+  BuildContext context,
+  int productId, {
+  String? name,
+  int? categoryId,
+}) {
+  final prefix = currentTabPrefix(context);
+  final query = <String, String>{
+    if (name != null && name.isNotEmpty) 'name': name,
+    if (categoryId != null) 'cat': '$categoryId',
+  };
+  final uri = Uri(
+    path: '$prefix/products/$productId/similar',
+    queryParameters: query.isEmpty ? null : query,
+  );
+  context.push(uri.toString());
+}
+
 void pushStore(BuildContext context, String slug) {
   final prefix = currentTabPrefix(context);
   context.push('$prefix/s/$slug');
+}
+
+/// The store's full review list («تعليقات المنتج»).
+void pushStoreReviews(BuildContext context, String slug) {
+  final prefix = currentTabPrefix(context);
+  context.push('$prefix/s/$slug/reviews');
 }
 
 void pushCollection(BuildContext context, HomeCollection collection) {

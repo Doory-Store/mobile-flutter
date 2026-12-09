@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/format/price_format.dart';
+import 'package:doory_mobile/core/l10n/pdp_strings.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/data/models/buyer_dto.dart';
 import 'package:doory_mobile/data/models/catalog_models.dart';
@@ -9,6 +10,13 @@ import 'package:doory_mobile/data/repositories/repo_result.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('compact counts use Latin digits and ألف / مليون', () {
+    expect(formatCompactCount(12), contains('12'));
+    expect(formatCompactCount(1247), contains('1.2 ألف'));
+    expect(formatCompactCount(1000), contains('1 ألف'));
+    expect(formatCompactCount(1200000), contains('1.2 مليون'));
+  });
+
   test('base URL drops a trailing slash', () {
     expect(
       AppConfig.normalizeBaseUrl('https://doory.elogyc.com/api/v1/'),
@@ -91,7 +99,10 @@ void main() {
         'image': 'https://cdn.example/bread.webp',
       }),
     ]);
-    expect(findCategory(tree, 'grocery')?.imageUrl, 'https://cdn.example/grocery.webp');
+    expect(
+      findCategory(tree, 'grocery')?.imageUrl,
+      'https://cdn.example/grocery.webp',
+    );
     expect(findCategory(tree, 'bakery')?.imageUrl, isNull);
     expect(
       findCategory(tree, 'bakery-bread')?.imageUrl,
@@ -127,6 +138,47 @@ void main() {
     expect(detail?.priceSyp, isNull);
     expect(detail?.storeSlug, 'furn-al-yasmin');
     expect(detail?.options.single.label, 'ربطة صغيرة');
+    expect(detail?.storeFollowersCount, isNull);
+    expect(detail?.storeVerified, isNull);
+  });
+
+  test('store.followers_count is read from the raw detail', () {
+    expect(
+      storeFollowersFromRaw({
+        'store': {'id': 12, 'followers_count': 200},
+      }),
+      200,
+    );
+    expect(
+      storeFollowersFromRaw({
+        'store': {'followers_count': '1500'},
+      }),
+      1500,
+    );
+    expect(
+      storeFollowersFromRaw({
+        'store': {'id': 1},
+      }),
+      isNull,
+    );
+    expect(storeFollowersFromRaw({'store': null}), isNull);
+    expect(
+      mapDetail(
+        ProductDetailDto.fromJson({'id': 1, 'name': 'x'}),
+        storeFollowersCount: 200,
+      )?.storeFollowersCount,
+      200,
+    );
+  });
+
+  test('Arabic compact follower counts', () {
+    expect(PdpStrings.followers(200), '200 متابع');
+    expect(PdpStrings.followers(1000), '1 ألف متابع');
+    expect(PdpStrings.followers(1200), '1.2 ألف متابع');
+    expect(PdpStrings.compactCount(999), '999');
+    expect(PdpStrings.compactCount(15400), '15.4 ألف');
+    expect(PdpStrings.compactCount(999999), '1 مليون');
+    expect(PdpStrings.compactCount(3400000), '3.4 مليون');
   });
 
   test('card JSON accepts a photo object and a string price', () {

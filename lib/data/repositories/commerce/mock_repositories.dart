@@ -18,9 +18,15 @@ Future<void> _delay() async {
 
 /// Cart kept on the device so it survives restarts while `/carts` is unwired.
 class MockCartRepository implements CartRepository {
-  MockCartRepository(this._prefs, {this.simulateLatency = true});
+  MockCartRepository(this._prefs, {this.simulateLatency = true, String? key})
+    : _key = key ?? storageKey;
 
+  /// The guest's device cart.
   static const storageKey = 'doory.mock.cart.v1';
+
+  /// Where this instance keeps its lines ([storageKey] for the guest; a
+  /// per-account key for a signed-in buyer's option-less lines).
+  final String _key;
 
   final SharedPreferences _prefs;
   final bool simulateLatency;
@@ -31,12 +37,15 @@ class MockCartRepository implements CartRepository {
   @override
   int get deliveryFeePerStoreSyp => MockFixtures.deliveryFeePerStoreSyp;
 
+  @override
+  String? get publicId => null;
+
   Future<void> _wait() async {
     if (simulateLatency) await _delay();
   }
 
   CartSnapshot _read() {
-    final raw = _prefs.getString(storageKey);
+    final raw = _prefs.getString(_key);
     if (raw == null || raw.isEmpty) return const CartSnapshot();
     try {
       final decoded = jsonDecode(raw);
@@ -67,7 +76,7 @@ class MockCartRepository implements CartRepository {
       coupons: _reprice(snapshot.lines, snapshot.coupons),
     );
     await _prefs.setString(
-      storageKey,
+      _key,
       jsonEncode({
         'lines': [for (final line in repriced.lines) line.toJson()],
         'coupons': [
@@ -136,6 +145,10 @@ class MockCartRepository implements CartRepository {
           priceIsEstimate: product.priceIsEstimate,
           available: product.available,
           canPurchase: product.canPurchase,
+          brandName: product.brandName,
+          compareAtSyp: product.compareAtSyp,
+          discountPercent: product.discountPercent,
+          priceAtAddSyp: product.priceSyp,
         ),
       );
     }
@@ -217,7 +230,7 @@ class MockCartRepository implements CartRepository {
 
   @override
   Future<CartSnapshot> clear() async {
-    await _prefs.remove(storageKey);
+    await _prefs.remove(_key);
     return const CartSnapshot();
   }
 }
@@ -237,7 +250,10 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<OtpChallenge> requestOtp(String phone) async {
+  Future<OtpChallenge> requestOtp(
+    String phone, {
+    String purpose = 'login',
+  }) async {
     await _wait();
     return OtpChallenge.fromJson(phone, {
       'expires_in': 300,
@@ -246,7 +262,12 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<BuyerSession> verifyOtp(String phone, String code) async {
+  Future<BuyerSession> verifyOtp(
+    String phone,
+    String code, {
+    String? referralCode,
+    String purpose = 'login',
+  }) async {
     await _wait();
     if (code.trim() != MockFixtures.otpCode) {
       throw const DomainRejection('الرمز غير صحيح. تحقّق منه ثم أعد المحاولة.');
@@ -270,9 +291,102 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<BuyerSession> loginWithPassword(String phone, String password) async {
+    await _wait();
+    if (password.length < 8) {
+      throw const DomainRejection('رقم الجوال أو كلمة المرور غير صحيحة.');
+    }
+    final session = BuyerSession.fromJson(MockFixtures.tokenFor(phone));
+    _user = session.user;
+    return session;
+  }
+
+  @override
+  Future<BuyerUser> me() async {
+    await _wait();
+    final user = _user;
+    if (user == null) {
+      throw const DomainRejection('انتهت الجلسة. سجّل الدخول من جديد.');
+    }
+    return user;
+  }
+
+  @override
   Future<void> logout() async {
     _user = null;
   }
+
+  @override
+  Future<BuyerSession> socialLogin(String provider, String idToken) async {
+    await _wait();
+    final session = BuyerSession.fromJson(MockFixtures.tokenFor(''));
+    _user = session.user;
+    return session;
+  }
+
+  @override
+  Future<BuyerUser> updateCredentials({String? email, String? password}) async {
+    await _wait();
+    if (password != null && password.length < 8) {
+      throw const DomainRejection('كلمة المرور 8 أحرف على الأقل.');
+    }
+    final next = (_user ?? const BuyerUser(id: 1, phone: '', name: ''))
+        .copyWith(email: email?.trim());
+    _user = next;
+    return next;
+  }
+
+  @override
+  Future<List<BuyerSessionInfo>> sessions() async {
+    await _wait();
+    return [
+      BuyerSessionInfo(id: 1, name: 'buyer-api', lastUsedAt: DateTime.now()),
+    ];
+  }
+
+  @override
+  Future<void> revokeSession(int tokenId) async => _wait();
+
+  @override
+  Future<OtpChallenge> requestPhoneChangeOld(String currentPhone) async {
+    await _wait();
+    return OtpChallenge.fromJson(currentPhone, {
+      'expires_in': 300,
+      'simulation_code': MockFixtures.otpCode,
+    });
+  }
+
+  @override
+  Future<OtpChallenge> requestPhoneChangeNew(String newPhone) =>
+      requestPhoneChangeOld(newPhone);
+
+  @override
+  Future<String> completePhoneChange(
+    String newPhone,
+    String oldCode,
+    String newCode,
+  ) async {
+    await _wait();
+    if (oldCode.trim() != MockFixtures.otpCode ||
+        newCode.trim() != MockFixtures.otpCode) {
+      throw const DomainRejection('الرمز غير صحيح. تحقّق منه ثم أعد المحاولة.');
+    }
+    _user = _user?.copyWith(phone: newPhone);
+    return newPhone;
+  }
+
+  @override
+  Future<ReferralInfo> referral() async {
+    await _wait();
+    return const ReferralInfo(code: 'DOORY-SAMPLE', redeemed: 0, max: 5);
+  }
+
+  @override
+  bool get supportsAccountDeletion => false;
+
+  @override
+  Future<void> requestAccountDeletion() async =>
+      throw const DomainRejection('حذف الحساب غير مدعوم.');
 }
 
 class MockAddressRepository implements AddressRepository {
@@ -380,7 +494,7 @@ class MockCheckoutRepository implements CheckoutRepository {
   }
 
   @override
-  Future<List<DeliverySlot>> deliverySlots() async {
+  Future<List<DeliverySlot>> deliverySlots({int? neighborhoodId}) async {
     await _wait();
     return [
       for (final item in MockFixtures.deliverySlots)
@@ -389,7 +503,7 @@ class MockCheckoutRepository implements CheckoutRepository {
   }
 
   @override
-  Future<List<PickupPoint>> pickupPoints() async {
+  Future<List<PickupPoint>> pickupPoints({int cityId = 1}) async {
     await _wait();
     return [
       for (final item in MockFixtures.pickupPoints) PickupPoint.fromJson(item),
@@ -439,6 +553,40 @@ class MockCheckoutRepository implements CheckoutRepository {
       'store_orders': storeOrders,
     }, sample: true);
   }
+
+  /// Sample only: a labelled preview of [cart]; nothing reaches a store.
+  /// Set by the checkout flow before [placeOrder] in sample builds.
+  CartSummary sampleCart = CartSummary.empty;
+
+  @override
+  Future<CheckoutResult> placeOrder({
+    required String cartPublicId,
+    required int addressId,
+    required DeliveryMethod method,
+    required String idempotencyKey,
+    int? deliverySlotId,
+    int? pickupPointId,
+  }) => previewCheckout(
+    CheckoutDraft(
+      method: method,
+      paymentMethod: 'cod',
+      addressId: addressId,
+      pickupPointId: pickupPointId,
+      slotId: deliverySlotId?.toString(),
+    ),
+    sampleCart,
+  );
+
+  @override
+  Future<void> pay({
+    required String checkoutPublicId,
+    required String method,
+    required int amountSyp,
+    required String idempotencyKey,
+    String? reference,
+    String? payerAccount,
+    String? reportedPaidAt,
+  }) => _wait();
 }
 
 class MockOrderRepository implements OrderRepository {

@@ -2,122 +2,370 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/format/price_format.dart';
-import '../../core/l10n/doory_strings.dart';
+import '../../core/l10n/checkout_strings.dart';
 import '../../core/l10n/shop_strings.dart';
-import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
-import '../../core/widgets/product_thumb.dart';
-import '../../core/widgets/quantity_stepper.dart';
+import '../../core/widgets/chrome.dart';
 import '../../core/widgets/ui_kit.dart';
-import '../../data/mock/mock_fixtures.dart';
 import '../../data/models/commerce_models.dart';
 import '../auth/session_controller.dart';
+import '../listing/catalog_widgets.dart';
+import '../shell/tab_signal.dart';
+import 'cart_bottom_bar.dart';
 import 'cart_controller.dart';
+import 'cart_coupon_sheet.dart';
+import 'cart_line_row.dart';
+import 'cart_recommendations.dart';
+import 'cart_selection.dart';
+import 'cart_store_group_card.dart';
+import 'cart_widgets.dart';
 
-class CartScreen extends ConsumerWidget {
+/// The cart (MD-22/MD-24, Trendyol look): select all, «رموز الخصم», store
+/// groups, unavailable lines, summary, «مقترحات لك», and the sticky
+/// «إتمام الطلب» bar.
+// BACKEND: AVAILABLE /carts/{public_id}/* (guest and signed in).
+// BACKEND: MISSING line selection (local), stock count, cart promise.
+class CartScreen extends ConsumerStatefulWidget {
   const CartScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends ConsumerState<CartScreen> {
+  final _scroll = ScrollController();
+  bool _parking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Lines parked by a checkout that never came back (app closed) return.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final parking = ref.read(cartParkingProvider);
+      if (parking.hasParked && !_parking) parking.restore();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _deleteSelected(List<CartLine> lines) async {
+    final ok = await confirmAction(
+      context,
+      title: CartStrings.deleteSelectedConfirm(lines.length),
+      confirmLabel: CartStrings.delete,
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final controller = ref.read(cartProvider.notifier);
+    final removed = <CartLine>[];
+    for (final line in lines) {
+      final gone = await controller.remove(line.id);
+      if (gone != null) removed.add(gone);
+    }
+    if (!mounted || removed.isEmpty) return;
+    showToast(
+      context,
+      CartStrings.deletedMany(removed.length),
+      actionLabel: ShopStrings.undo,
+      onAction: () async {
+        for (final line in removed) {
+          await controller.restore(line);
+        }
+      },
+    );
+  }
+
+  Future<void> _checkout(CartSummary selected) async {
+    if (selected.isEmpty) {
+      showToast(context, CartStrings.pickOne);
+      return;
+    }
+    if (selected.hasUnpricedLines) {
+      showToast(context, ShopStrings.unpricedNote);
+      return;
+    }
+    setState(() => _parking = true);
+    final ok = await ref.read(cartParkingProvider).parkUnselected();
+    if (!mounted) return;
+    setState(() => _parking = false);
+    if (!ok) {
+      await ref.read(cartParkingProvider).restore();
+      if (mounted) showToast(context, CartStrings.parkFailed);
+      return;
+    }
+    await context.push('/checkout');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(tabReselectProvider, (previous, next) {
+      if (next.tab != 3 || !_scroll.hasClients) return;
+      _scroll.jumpTo(0);
+    });
+    ref.listen(cartProvider.select((s) => s.refreshed), (previous, next) {
+      if (!next) return;
+      showToast(context, CartStrings.refreshed);
+      ref.read(cartProvider.notifier).clearRefreshed();
+    });
     final state = ref.watch(cartProvider);
-    final summary = state.summary;
+    final selectedIds = ref.watch(cartSelectionProvider);
+    final selected = ref.watch(selectedCartSummaryProvider);
+    final lines = state.snapshot.lines;
+    final buyable = [
+      for (final line in lines)
+        if (line.purchasable) line,
+    ];
+    final unavailable = [
+      for (final line in lines)
+        if (!line.purchasable) line,
+    ];
+    final ticked = [
+      for (final line in buyable)
+        if (selectedIds.contains(line.id)) line,
+    ];
+    final empty = lines.isEmpty;
+    final firstLoad = state.loading && empty;
+
     return Scaffold(
+      backgroundColor: DooryColors.surfaceSubtle,
       appBar: AppBar(
-        title: Text(
-          summary.itemCount > 0
-              ? ShopStrings.cartTitleCount(summary.itemCount)
-              : DooryStrings.tabCart,
+        backgroundColor: DooryColors.surface,
+        shape: const Border(bottom: BorderSide(color: DooryColors.border)),
+        title: Text.rich(
+          TextSpan(
+            text: CartStrings.cart,
+            children: [
+              if (state.summary.itemCount > 0)
+                TextSpan(
+                  text: CartStrings.cartCount(state.summary.itemCount),
+                  style: DooryTypography.body(context).copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w400,
+                    color: DooryColors.textSecondary,
+                  ),
+                ),
+            ],
+          ),
+          style: DooryTypography.page(context).copyWith(fontSize: 18),
         ),
         actions: [
-          if (!summary.isEmpty)
-            IconButton(
-              tooltip: ShopStrings.clearCart,
-              icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: () async {
-                final ok = await confirmAction(
-                  context,
-                  title: ShopStrings.clearCartConfirm,
-                  confirmLabel: ShopStrings.clearCart,
-                  destructive: true,
-                );
-                if (ok) await ref.read(cartProvider.notifier).clear();
-              },
+          if (!empty && ticked.isNotEmpty)
+            TextButton(
+              key: const ValueKey('cart-delete-selected'),
+              onPressed: () => _deleteSelected(ticked),
+              child: const Text(CartStrings.deleteSelected),
             ),
         ],
       ),
-      body: state.loading
-          ? const ListSkeleton(rows: 3, height: 120)
-          : summary.isEmpty
+      body: firstLoad
+          ? const _CartSkeleton()
+          : empty && state.loadError
           ? EmptyState(
-              icon: Icons.shopping_cart_outlined,
-              title: ShopStrings.cartEmptyTitle,
-              body: ShopStrings.cartEmptyBody,
-              actionLabel: DooryStrings.browseCategories,
-              onAction: () => context.go('/categories'),
+              icon: Icons.cloud_off,
+              title: CartStrings.loadFailed,
+              actionLabel: CartStrings.retryLabel,
+              onAction: () => ref.read(cartProvider.notifier).reload(),
             )
-          : _CartBody(state: state),
-      bottomNavigationBar: summary.isEmpty || state.loading
+          : RefreshIndicator(
+              onRefresh: () => ref.read(cartProvider.notifier).reload(),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (note) {
+                  if (note.metrics.extentAfter < 400) {
+                    ref.read(cartRecommendationsProvider.notifier).loadMore();
+                  }
+                  return false;
+                },
+                child: CustomScrollView(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: empty
+                      ? [
+                          const SliverToBoxAdapter(child: _EmptyCart()),
+                          ..._suggestions(context),
+                        ]
+                      : [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: _SelectAllHeader(
+                              ticked: ticked.length,
+                              total: buyable.length,
+                              onTap: () => ref
+                                  .read(cartSelectionProvider.notifier)
+                                  .setMany([
+                                    for (final l in buyable) l.id,
+                                  ], ticked.length != buyable.length),
+                            ),
+                          ),
+                          if (state.sample)
+                            const SliverToBoxAdapter(child: _SampleNote()),
+                          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                          // MD-24: «رموز الخصم» first, before the stores.
+                          const SliverToBoxAdapter(child: CartCouponRow()),
+                          for (final group in state.summary.groups)
+                            SliverToBoxAdapter(
+                              child: CartStoreGroupCard(
+                                group: group,
+                                sample: state.sample,
+                              ),
+                            ),
+                          if (unavailable.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: _UnavailableSection(lines: unavailable),
+                            ),
+                          SliverToBoxAdapter(
+                            child: _SummaryCard(
+                              summary: selected,
+                              sample: state.sample,
+                            ),
+                          ),
+                          ..._suggestions(context),
+                        ],
+                ),
+              ),
+            ),
+      bottomNavigationBar: empty || firstLoad
           ? null
-          : _CheckoutBar(summary: summary),
+          : CartBottomBar(
+              summary: selected,
+              actionLabel: CartStrings.checkout,
+              actionKey: const ValueKey('cart-checkout'),
+              enabled: !selected.isEmpty,
+              busy: _parking,
+              onAction: () => _checkout(selected),
+            ),
     );
   }
-}
 
-class _CartBody extends ConsumerWidget {
-  const _CartBody({required this.state});
-
-  final CartState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final summary = state.summary;
-    return ListView(
-      padding: const EdgeInsetsDirectional.only(bottom: 24),
-      children: [
-        if (state.sample) const MockBanner(message: ShopStrings.cartMockNote),
-        const SizedBox(height: 12),
-        _PromiseStrip(),
-        for (final group in summary.groups)
-          _StoreGroupCard(group: group, busy: state.busyLineIds),
-        const _CouponCard(),
-        SectionCard(
-          title: ShopStrings.orderSummary,
-          child: _Totals(summary: summary),
-        ),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-          child: TextButton.icon(
-            onPressed: () => context.go('/'),
-            icon: const Icon(Icons.storefront_outlined),
-            label: const Text(DooryStrings.continueShopping),
+  List<Widget> _suggestions(BuildContext context) {
+    final items = ref.watch(cartSuggestionsProvider);
+    if (items.isEmpty) return const [];
+    return [
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: 48,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text(
+                  CartStrings.forYou,
+                  style: DooryTypography.section(context),
+                ),
+                const SizedBox(width: 8),
+                const UnsupportedTag(),
+              ],
+            ),
           ),
         ),
-      ],
-    );
+      ),
+      SliverPadding(
+        padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 16),
+        sliver: ProductGridSliver(
+          items: items,
+          showFavorites: true,
+          showAddToCart: true,
+        ),
+      ),
+    ];
   }
 }
 
-class _PromiseStrip extends StatelessWidget {
+class _SelectAllHeader extends SliverPersistentHeaderDelegate {
+  _SelectAllHeader({
+    required this.ticked,
+    required this.total,
+    required this.onTap,
+  });
+
+  final int ticked;
+  final int total;
+  final VoidCallback onTap;
+
+  @override
+  double get minExtent => 48;
+  @override
+  double get maxExtent => 48;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
+    final value = ticked == 0
+        ? false
+        : ticked == total
+        ? true
+        : null;
+    return Container(
+      color: DooryColors.surface,
+      height: 48,
+      decoration: null,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: DooryColors.border)),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 8),
+            CartCheckbox(
+              key: const ValueKey('cart-select-all'),
+              value: value,
+              onChanged: total == 0 ? null : onTap,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              CartStrings.selectAll,
+              style: DooryTypography.labelStrong(context)
+                  .copyWith(fontSize: 14),
+            ),
+            const Spacer(),
+            Text(
+              CartStrings.selectedOf(ticked, total),
+              key: const ValueKey('cart-selected-count'),
+              style: DooryTypography.cardMeta(
+                context,
+                color: DooryColors.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_SelectAllHeader old) =>
+      old.ticked != ticked || old.total != total;
+}
+
+class _SampleNote extends StatelessWidget {
+  const _SampleNote();
+
   @override
   Widget build(BuildContext context) {
-    return SectionCard(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 16,
-        vertical: 12,
-      ),
+    return Container(
+      color: DooryColors.surface,
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 6),
       child: Row(
         children: [
           const Icon(
-            Icons.local_shipping_outlined,
-            color: DooryColors.primaryStrong,
+            Icons.info_outline,
+            size: 14,
+            color: DooryColors.backendMissing,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
-              MockFixtures.deliveryPromise,
-              style: DooryTypography.label(context),
+              CartStrings.sampleNote,
+              key: const ValueKey('cart-sample-note'),
+              style: DooryTypography.cardMeta(
+                context,
+                color: DooryColors.backendMissing,
+              ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -126,387 +374,232 @@ class _PromiseStrip extends StatelessWidget {
   }
 }
 
-class _StoreGroupCard extends ConsumerWidget {
-  const _StoreGroupCard({required this.group, required this.busy});
+class _UnavailableSection extends ConsumerWidget {
+  const _UnavailableSection({required this.lines});
 
-  final CartStoreGroup group;
-  final Set<int> busy;
+  final List<CartLine> lines;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return SectionCard(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 12),
+    return Container(
+      key: const ValueKey('cart-unavailable'),
+      margin: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 8),
+      decoration: BoxDecoration(
+        color: DooryColors.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            onTap: group.storeSlug == null
-                ? null
-                : () => pushStore(context, group.storeSlug!),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.storefront, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      group.storeName,
-                      style: DooryTypography.labelStrong(context),
-                    ),
-                  ),
-                  if (group.storeSlug != null)
-                    const Icon(Icons.chevron_left, size: 20),
-                ],
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          for (final line in group.lines)
-            _LineRow(line: line, busy: busy.contains(line.id)),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
-          MoneyRow(
-            label: ShopStrings.storeSubtotal,
-            amount: group.itemsTotalSyp,
-          ),
-          MoneyRow(
-            label: ShopStrings.deliveryFee,
-            amount: group.deliveryFeeSyp,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LineRow extends ConsumerWidget {
-  const _LineRow({required this.line, required this.busy});
-
-  final CartLine line;
-  final bool busy;
-
-  Future<void> _remove(BuildContext context, WidgetRef ref) async {
-    final controller = ref.read(cartProvider.notifier);
-    final removed = await controller.remove(line.id);
-    if (removed == null || !context.mounted) return;
-    showToast(
-      context,
-      ShopStrings.removedFromCart,
-      actionLabel: ShopStrings.undo,
-      onAction: () => controller.restore(removed),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: () =>
-                pushProduct(context, line.productRef ?? '${line.productId}'),
-            child: ProductThumb(url: line.photoUrl),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          SizedBox(
+            height: 40,
+            child: Row(
               children: [
+                const SizedBox(width: 12),
                 Text(
-                  line.productName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: DooryTypography.cardTitle(context),
+                  CartStrings.unavailableSection(lines.length),
+                  style: DooryTypography.labelStrong(context),
                 ),
-                if (line.optionLabel != null)
-                  Text(
-                    line.optionLabel!,
-                    style: DooryTypography.cardMeta(context),
-                  ),
-                const SizedBox(height: 4),
-                if (line.priceSyp != null)
-                  Text(
-                    ShopStrings.unitPrice(formatSyp(line.priceSyp!)),
-                    style: DooryTypography.cardMeta(context),
-                  ),
-                if (line.priceIsEstimate)
-                  Text(
-                    DooryStrings.estimate,
-                    style: DooryTypography.cardMeta(context),
-                  ),
-                if (!line.purchasable)
-                  Text(
-                    line.available
-                        ? DooryStrings.cannotPurchase
-                        : DooryStrings.soldOut,
-                    style: DooryTypography.label(context)
-                        .copyWith(color: DooryColors.danger),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    QuantityStepper(
-                      compact: true,
-                      value: line.quantity,
-                      onChanged: (value) => ref
-                          .read(cartProvider.notifier)
-                          .setQuantity(line.id, value),
-                      onRemove: () => _remove(context, ref),
-                    ),
-                    if (busy) ...[
-                      const SizedBox(width: 8),
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ],
-                    const Spacer(),
-                    if (line.lineTotalSyp != null)
-                      Text(
-                        formatSyp(line.lineTotalSyp!),
-                        style: DooryTypography.compactPrice(context),
-                      ),
-                  ],
+                const Spacer(),
+                TextButton(
+                  onPressed: () async {
+                    final controller = ref.read(cartProvider.notifier);
+                    for (final line in lines) {
+                      await controller.remove(line.id);
+                    }
+                  },
+                  child: const Text(CartStrings.deleteAll),
                 ),
               ],
             ),
           ),
-          IconButton(
-            tooltip: DooryStrings.remove,
-            color: tokens.onSurfaceVariant,
-            icon: const Icon(Icons.close, size: 20),
-            onPressed: () => _remove(context, ref),
-          ),
+          for (final line in lines) CartLineRow(line: line, busy: false),
         ],
       ),
     );
   }
 }
 
-class _CouponCard extends ConsumerStatefulWidget {
-  const _CouponCard();
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({required this.summary, required this.sample});
 
-  @override
-  ConsumerState<_CouponCard> createState() => _CouponCardState();
-}
-
-class _CouponCardState extends ConsumerState<_CouponCard> {
-  final _controller = TextEditingController();
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _apply() async {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final error = await ref
-        .read(cartProvider.notifier)
-        .applyCoupon(_controller.text);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _error = error;
-    });
-    if (error == null) {
-      _controller.clear();
-      showToast(context, ShopStrings.couponApplied);
-    }
-  }
+  final CartSummary summary;
+  final bool sample;
 
   @override
   Widget build(BuildContext context) {
-    final coupons = ref.watch(
-      cartProvider.select((state) => state.summary.coupons),
-    );
-    return SectionCard(
-      title: ShopStrings.coupon,
+    return Container(
+      margin: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 8),
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        color: DooryColors.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  textCapitalization: TextCapitalization.characters,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _apply(),
-                  decoration: InputDecoration(
-                    hintText: ShopStrings.couponHint,
-                    errorText: _error,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide.none,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
+              Text(
+                CheckoutStrings.orderSummary,
+                style: DooryTypography.section(context),
               ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : _apply,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text(DooryStrings.apply),
-                ),
-              ),
+              if (sample) ...[const SizedBox(width: 8), const UnsupportedTag()],
             ],
           ),
-          if (coupons.isEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              ShopStrings.couponDemoHint(MockFixtures.couponCode),
-              style: DooryTypography.cardMeta(context),
-            ),
-          ],
-          for (final coupon in coupons)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: InputChip(
-                  avatar: const Icon(Icons.local_offer_outlined, size: 18),
-                  label: Text(
-                    '${coupon.code} · −${formatSyp(coupon.discountSyp)}',
-                  ),
-                  onDeleted: () =>
-                      ref.read(cartProvider.notifier).removeCoupon(coupon.code),
-                  deleteButtonTooltipMessage: ShopStrings.removeCoupon,
-                ),
-              ),
-            ),
+          const SizedBox(height: 8),
+          CartSummaryRows(summary: summary, sample: sample),
+          const SizedBox(height: 8),
+          Text(
+            CartStrings.codNote,
+            style: DooryTypography.cardMeta(
+              context,
+              color: DooryColors.textSecondary,
+            ).copyWith(fontSize: 11),
+          ),
         ],
       ),
     );
   }
 }
 
-class _Totals extends StatelessWidget {
-  const _Totals({required this.summary});
-
-  final CartSummary summary;
+class _EmptyCart extends ConsumerWidget {
+  const _EmptyCart();
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        MoneyRow(label: ShopStrings.itemsTotal, amount: summary.itemsTotalSyp),
-        if (summary.discountTotalSyp > 0)
-          MoneyRow(
-            label: ShopStrings.discount,
-            amount: summary.discountTotalSyp,
-            negative: true,
-          ),
-        MoneyRow(
-          label: ShopStrings.deliveryFeeStores(summary.storeCount),
-          amount: summary.deliveryFeeTotalSyp,
-        ),
-        const Divider(),
-        MoneyRow(
-          label: ShopStrings.grandTotal,
-          amount: summary.grandTotalSyp,
-          strong: true,
-        ),
-        if (summary.hasUnpricedLines)
+  Widget build(BuildContext context, WidgetRef ref) {
+    final guest = !ref.watch(sessionProvider.select((s) => s.signedIn));
+    return ColoredBox(
+      color: DooryColors.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Padding(
-            padding: const EdgeInsetsDirectional.only(top: 8),
-            child: Text(
-              ShopStrings.unpricedNote,
-              style: DooryTypography.cardMeta(context),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 100,
+                  height: 100,
+                  decoration: const BoxDecoration(
+                    color: DooryColors.primarySubtle,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.shopping_cart_outlined,
+                    size: 48,
+                    color: DooryColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  CartStrings.emptyTitle,
+                  style: DooryTypography.page(context).copyWith(fontSize: 18),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  CartStrings.emptyBody,
+                  textAlign: TextAlign.center,
+                  style: DooryTypography.body(context)
+                      .copyWith(color: DooryColors.textSecondary),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  height: 48,
+                  child: DooryPrimaryButton(
+                    key: const ValueKey('cart-start-shopping'),
+                    label: CartStrings.startShopping,
+                    onPressed: () => context.go('/'),
+                  ),
+                ),
+              ],
             ),
           ),
-        if (summary.hasBlockedLines)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 8),
-            child: Text(
-              ShopStrings.blockedNote,
-              style: DooryTypography.label(context)
-                  .copyWith(color: DooryColors.danger),
+          if (guest)
+            InkWell(
+              key: const ValueKey('cart-login-row'),
+              onTap: () => context.push('/login?next=/cart'),
+              child: SizedBox(
+                height: 56,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 16,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          CartStrings.loginToRestore,
+                          style: DooryTypography.body(context)
+                              .copyWith(fontSize: 13),
+                        ),
+                      ),
+                      Text(
+                        CartStrings.login,
+                        style: DooryTypography.labelStrong(context)
+                            .copyWith(color: DooryColors.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-      ],
+          Container(height: 8, color: DooryColors.surfaceSubtle),
+        ],
+      ),
     );
   }
 }
 
-class _CheckoutBar extends ConsumerWidget {
-  const _CheckoutBar({required this.summary});
-
-  final CartSummary summary;
+class _CartSkeleton extends StatelessWidget {
+  const _CartSkeleton();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final signedIn = ref.watch(sessionProvider.select((s) => s.signedIn));
-    return Material(
-      color: DooryColors.surface,
-      child: Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: DooryColors.border)),
-        ),
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 10),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ShopStrings.grandTotal,
-                      style: DooryTypography.cardMeta(context),
+  Widget build(BuildContext context) {
+    return ListView(
+      key: const ValueKey('cart-skeleton'),
+      padding: const EdgeInsetsDirectional.all(8),
+      children: [
+        for (var g = 0; g < 2; g++)
+          Container(
+            margin: const EdgeInsetsDirectional.only(bottom: 8),
+            padding: const EdgeInsetsDirectional.all(12),
+            decoration: BoxDecoration(
+              color: DooryColors.surface,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SkeletonBox(height: 28, width: 160),
+                const SizedBox(height: 12),
+                for (var i = 0; i < 2; i++)
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(bottom: 12),
+                    child: Row(
+                      children: [
+                        SkeletonBox(height: 108, width: 66, radius: 6),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SkeletonBox(height: 14),
+                              SizedBox(height: 8),
+                              SkeletonBox(height: 14, width: 120),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      summary.grandTotalSyp == null
-                          ? DooryStrings.toBeDetermined
-                          : formatSyp(summary.grandTotalSyp!),
-                      style: DooryTypography.compactPrice(context),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton(
-                onPressed: summary.canCheckout
-                    ? () => context.push(
-                        signedIn ? '/checkout' : '/login?next=/checkout',
-                      )
-                    : () => showToast(
-                        context,
-                        summary.hasBlockedLines
-                            ? ShopStrings.blockedNote
-                            : ShopStrings.unpricedNote,
-                      ),
-                child: const Text(ShopStrings.proceedToCheckout),
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

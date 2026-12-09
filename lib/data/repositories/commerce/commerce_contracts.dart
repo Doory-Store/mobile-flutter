@@ -32,10 +32,26 @@ class NotWiredException implements Exception {
 
 /// Lines and coupons as the cart holds them.
 class CartSnapshot {
-  const CartSnapshot({this.lines = const [], this.coupons = const []});
+  const CartSnapshot({
+    this.lines = const [],
+    this.coupons = const [],
+    this.groups = const [],
+    this.publicId,
+    this.recreated = false,
+  });
 
   final List<CartLine> lines;
   final List<AppliedCoupon> coupons;
+
+  /// Server `store_groups` with real per-store fees; empty for the device
+  /// cart (fees computed from the fixture).
+  final List<CartStoreGroup> groups;
+
+  /// The server cart id (null for the device cart).
+  final String? publicId;
+
+  /// The cart id had expired and a new cart was made («حدّثنا سلتك»).
+  final bool recreated;
 }
 
 /// What the PDP sends when adding to the cart.
@@ -59,6 +75,9 @@ class CartLineDraft {
 abstract interface class CartRepository {
   bool get isSample;
   int get deliveryFeePerStoreSyp;
+
+  /// The server cart id once opened (null for the device cart).
+  String? get publicId;
   Future<CartSnapshot> load();
   Future<CartSnapshot> addLine(CartLineDraft draft);
   Future<CartSnapshot> updateQuantity(int lineId, int quantity);
@@ -68,13 +87,78 @@ abstract interface class CartRepository {
   Future<CartSnapshot> clear();
 }
 
-/// `/auth/otp`, `/auth/otp/verify`, `/auth/logout`, `/me`.
+/// Buyer auth and account: `/auth/*`, `/me`, `/me/credentials`,
+/// `/me/sessions`, `/me/phone-change/*`, `/me/data-requests`,
+/// `/referrals/me`.
+///
+/// Phones are E.164 (`+9639XXXXXXXX`). Failures are `ApiException`s (422
+/// `fieldErrors`, 429 `retryAfter`, 401) or, in the sample, [DomainRejection].
 abstract interface class AuthRepository {
   bool get isSample;
-  Future<OtpChallenge> requestOtp(String phone);
-  Future<BuyerSession> verifyOtp(String phone, String code);
+
+  /// `POST /auth/otp {phone, purpose}` → 202 `{expires_in}`. [purpose] is
+  /// `login` or `checkout` (guest checkout, Decision 1).
+  Future<OtpChallenge> requestOtp(String phone, {String purpose = 'login'});
+
+  /// `POST /auth/otp/verify {phone, code, purpose, referral_code?}`.
+  Future<BuyerSession> verifyOtp(
+    String phone,
+    String code, {
+    String? referralCode,
+    String purpose = 'login',
+  });
+
+  /// `POST /auth/login {phone, password}`.
+  Future<BuyerSession> loginWithPassword(String phone, String password);
+
+  /// `GET /me` with the Bearer token.
+  Future<BuyerUser> me();
+
+  /// `PATCH /me {name}`.
   Future<BuyerUser> updateName(String name);
+
+  /// `POST /auth/logout` → 204 (deletes the current token only).
   Future<void> logout();
+
+  /// `POST /auth/social/{provider} {id_token}`; same answer as verify
+  /// (`user.phone` may be null). Only `google` is used by the app.
+  Future<BuyerSession> socialLogin(String provider, String idToken);
+
+  /// `PATCH /me/credentials {email?, password?}` (password 8–128; the server
+  /// asks for no current password). Returns the `GET /me` object.
+  Future<BuyerUser> updateCredentials({String? email, String? password});
+
+  /// `GET /me/sessions`.
+  Future<List<BuyerSessionInfo>> sessions();
+
+  /// `DELETE /me/sessions/{tokenId}` → 204.
+  Future<void> revokeSession(int tokenId);
+
+  /// `POST /me/phone-change/request-old` → 202 `{expires_in}` (code to the
+  /// current phone, purpose `phone_change_old`).
+  Future<OtpChallenge> requestPhoneChangeOld(String currentPhone);
+
+  /// `POST /me/phone-change/request-new {phone}` → 202 `{expires_in}`.
+  Future<OtpChallenge> requestPhoneChangeNew(String newPhone);
+
+  /// `POST /me/phone-change/complete {new_phone, old_code, new_code}` →
+  /// `{phone}`.
+  Future<String> completePhoneChange(
+    String newPhone,
+    String oldCode,
+    String newCode,
+  );
+
+  /// `GET /referrals/me`.
+  Future<ReferralInfo> referral();
+
+  /// Whether the server takes an account-deletion request. When false the
+  /// app shows «غير مدعوم».
+  bool get supportsAccountDeletion;
+
+  /// `POST /me/data-requests {type: deletion}` → 202. The server marks the
+  /// buyer `deletion_scheduled` (financial records are kept).
+  Future<void> requestAccountDeletion();
 }
 
 /// `/addresses`, `/neighborhoods`.
@@ -110,13 +194,35 @@ class CheckoutDraft {
 abstract interface class CheckoutRepository {
   bool get isSample;
   Future<List<PaymentMethodGuide>> paymentGuide();
-  Future<List<DeliverySlot>> deliverySlots();
-  Future<List<PickupPoint>> pickupPoints();
+  Future<List<DeliverySlot>> deliverySlots({int? neighborhoodId});
+  Future<List<PickupPoint>> pickupPoints({int cityId = 1});
   Map<String, String> get receivingAccounts;
 
-  /// Builds the checkout record. The sample implementation returns a labelled
-  /// preview; nothing reaches a store.
+  /// The sample builds a labelled preview from the cart; nothing reaches a
+  /// store. Live builds never call it.
   Future<CheckoutResult> previewCheckout(CheckoutDraft draft, CartSummary cart);
+
+  /// `POST /checkouts` + `Idempotency-Key`. Auth required.
+  Future<CheckoutResult> placeOrder({
+    required String cartPublicId,
+    required int addressId,
+    required DeliveryMethod method,
+    required String idempotencyKey,
+    int? deliverySlotId,
+    int? pickupPointId,
+  });
+
+  /// `POST /checkouts/{public_id}/payment` + its own `Idempotency-Key`.
+  /// COD has no reference; wallets need one (entered on the success page).
+  Future<void> pay({
+    required String checkoutPublicId,
+    required String method,
+    required int amountSyp,
+    required String idempotencyKey,
+    String? reference,
+    String? payerAccount,
+    String? reportedPaidAt,
+  });
 }
 
 /// `/orders`, `/orders/{public_id}`, `/orders/{public_id}/reorder`.
