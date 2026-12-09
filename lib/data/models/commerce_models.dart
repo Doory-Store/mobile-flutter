@@ -55,26 +55,104 @@ class OtpChallenge {
   final String? simulationCode;
 }
 
-/// `BuyerAuthUser` / `BuyerMe`.
+/// `BuyerAuthUser` / `BuyerMe` (`GET /me`).
 class BuyerUser {
-  const BuyerUser({required this.id, required this.phone, required this.name});
+  const BuyerUser({
+    required this.id,
+    required this.phone,
+    required this.name,
+    this.email,
+  });
 
   factory BuyerUser.fromJson(Map<String, dynamic> json) {
     return BuyerUser(
       id: _int(json['id']) ?? 0,
       phone: _str(json['phone']) ?? '',
       name: _str(json['name']) ?? '',
+      email: _str(json['email']),
     );
   }
 
   final int id;
+
+  /// Empty for a Google/Apple account that has no phone yet.
   final String phone;
   final String name;
 
-  BuyerUser copyWith({String? name}) =>
-      BuyerUser(id: id, phone: phone, name: name ?? this.name);
+  /// Null when none is set. Social sign-up creates a placeholder address
+  /// ending in `@doory.invalid`; [realEmail] hides it.
+  final String? email;
 
-  Map<String, Object?> toJson() => {'id': id, 'phone': phone, 'name': name};
+  String? get realEmail {
+    final value = email?.trim();
+    if (value == null || value.isEmpty) return null;
+    if (value.endsWith('@doory.invalid')) return null;
+    return value;
+  }
+
+  BuyerUser copyWith({String? name, String? phone, String? email}) => BuyerUser(
+    id: id,
+    phone: phone ?? this.phone,
+    name: name ?? this.name,
+    email: email ?? this.email,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'phone': phone,
+    'name': name,
+    'email': email,
+  };
+}
+
+/// One row of `GET /me/sessions` (a Sanctum token).
+class BuyerSessionInfo {
+  const BuyerSessionInfo({
+    required this.id,
+    this.name,
+    this.deviceLabel,
+    this.lastUsedAt,
+    this.createdAt,
+  });
+
+  factory BuyerSessionInfo.fromJson(Map<String, dynamic> json) {
+    return BuyerSessionInfo(
+      id: _int(json['id']) ?? 0,
+      name: _str(json['name']),
+      deviceLabel: _str(json['device_label']),
+      lastUsedAt: _date(json['last_used_at']),
+      createdAt: _date(json['created_at']),
+    );
+  }
+
+  final int id;
+  final String? name;
+
+  /// Always null on the server today (no device_name field).
+  final String? deviceLabel;
+  final DateTime? lastUsedAt;
+  final DateTime? createdAt;
+}
+
+/// `GET /referrals/me`.
+class ReferralInfo {
+  const ReferralInfo({
+    required this.code,
+    required this.redeemed,
+    required this.max,
+  });
+
+  factory ReferralInfo.fromJson(Map<String, dynamic> json) {
+    return ReferralInfo(
+      code: _str(json['code']) ?? '',
+      redeemed: _int(json['redeemed_count']) ?? 0,
+      max: _int(json['max_redemptions']) ?? 0,
+    );
+  }
+
+  final String code;
+  final int redeemed;
+  final int max;
 }
 
 /// `BuyerTokenResponse`.
@@ -222,6 +300,11 @@ class CartLine {
     this.priceIsEstimate = false,
     this.available = true,
     this.canPurchase = true,
+    this.compareAtSyp,
+    this.discountPercent,
+    this.priceAtAddSyp,
+    this.brandName,
+    this.lineTotalSypOverride,
   });
 
   factory CartLine.fromJson(Map<String, dynamic> json) {
@@ -241,6 +324,11 @@ class CartLine {
       priceIsEstimate: _bool(json['price_is_estimate']),
       available: _bool(json['available'], true),
       canPurchase: _bool(json['can_purchase'], true),
+      compareAtSyp: _int(json['compare_at_syp']),
+      discountPercent: _int(json['discount_percent']),
+      priceAtAddSyp: _int(json['price_at_add_syp']),
+      brandName: _str(json['brand_name']),
+      lineTotalSypOverride: _int(json['line_total_syp']),
     );
   }
 
@@ -262,22 +350,39 @@ class CartLine {
   final bool available;
   final bool canPurchase;
 
+  /// Kept in device extras at add time; cart lines carry none.
+  // BACKEND: MISSING compare_at / discount_percent / price_at_add / brand on
+  // cart lines.
+  final int? compareAtSyp;
+  final int? discountPercent;
+  final int? priceAtAddSyp;
+  final String? brandName;
+
+  /// Server `line_total_syp`, when the payload has it.
+  // BACKEND: AVAILABLE line_total_syp
+  final int? lineTotalSypOverride;
+
   bool get purchasable => available && canPurchase;
 
-  int? get lineTotalSyp => priceSyp == null ? null : priceSyp! * quantity;
+  int? get lineTotalSyp =>
+      lineTotalSypOverride ?? (priceSyp == null ? null : priceSyp! * quantity);
+
+  /// Current price below the price when it was added («انخفض السعر»).
+  bool get priceDropped =>
+      priceAtAddSyp != null && priceSyp != null && priceSyp! < priceAtAddSyp!;
 
   /// Same product and option merge into one line.
   bool sameItem(int product, int? option) =>
       productId == product && productOptionId == option;
 
-  CartLine copyWith({int? quantity}) {
+  CartLine copyWith({int? quantity, int? storeId, String? storeName}) {
     return CartLine(
       id: id,
       productId: productId,
       productName: productName,
       quantity: quantity ?? this.quantity,
-      storeId: storeId,
-      storeName: storeName,
+      storeId: storeId ?? this.storeId,
+      storeName: storeName ?? this.storeName,
       productRef: productRef,
       productOptionId: productOptionId,
       optionLabel: optionLabel,
@@ -287,6 +392,12 @@ class CartLine {
       priceIsEstimate: priceIsEstimate,
       available: available,
       canPurchase: canPurchase,
+      compareAtSyp: compareAtSyp,
+      discountPercent: discountPercent,
+      priceAtAddSyp: priceAtAddSyp,
+      brandName: brandName,
+      // A new quantity drops the server total so it is recomputed.
+      lineTotalSypOverride: quantity == null ? lineTotalSypOverride : null,
     );
   }
 
@@ -307,6 +418,10 @@ class CartLine {
     'available': available,
     'can_purchase': canPurchase,
     'line_total_syp': lineTotalSyp,
+    'compare_at_syp': compareAtSyp,
+    'discount_percent': discountPercent,
+    'price_at_add_syp': priceAtAddSyp,
+    'brand_name': brandName,
   };
 }
 
@@ -318,6 +433,7 @@ class CartStoreGroup {
     required this.lines,
     required this.deliveryFeeSyp,
     this.storeSlug,
+    this.deliveryFundedBy,
   });
 
   final int storeId;
@@ -325,6 +441,15 @@ class CartStoreGroup {
   final String? storeSlug;
   final List<CartLine> lines;
   final int deliveryFeeSyp;
+
+  /// `delivery_funded_by`: not `buyer` means a rule or promotion pays it.
+  // BACKEND: AVAILABLE store_groups[].delivery_funded_by
+  final String? deliveryFundedBy;
+
+  bool get deliveryIsFree =>
+      deliveryFeeSyp == 0 &&
+      deliveryFundedBy != null &&
+      deliveryFundedBy != 'buyer';
 
   int? get itemsTotalSyp {
     var total = 0;
@@ -453,23 +578,178 @@ abstract final class CartCalculator {
       hasBlockedLines: blocked,
     );
   }
+
+  /// Groups [lines] by store, keeping each store's server fee and funder
+  /// from [serverGroups] (a store the server has not grouped, e.g. a
+  /// device-kept line, gets [deliveryFeePerStoreSyp]).
+  static List<CartStoreGroup> groupLines(
+    List<CartLine> lines, {
+    List<CartStoreGroup> serverGroups = const [],
+    int deliveryFeePerStoreSyp = 0,
+  }) {
+    final meta = {for (final group in serverGroups) group.storeId: group};
+    final byStore = <int, List<CartLine>>{};
+    for (final line in lines) {
+      byStore.putIfAbsent(line.storeId, () => []).add(line);
+    }
+    return [
+      for (final entry in byStore.entries)
+        CartStoreGroup(
+          storeId: entry.key,
+          storeName: entry.value.first.storeName.isNotEmpty
+              ? entry.value.first.storeName
+              : meta[entry.key]?.storeName ?? '',
+          storeSlug: entry.value
+              .map((line) => line.storeSlug)
+              .whereType<String>()
+              .firstOrNull,
+          lines: entry.value,
+          deliveryFeeSyp:
+              meta[entry.key]?.deliveryFeeSyp ?? deliveryFeePerStoreSyp,
+          deliveryFundedBy: meta[entry.key]?.deliveryFundedBy,
+        ),
+    ];
+  }
+
+  /// Totals from server `store_groups` (real per-store fees). A store's fee
+  /// counts only when it has a purchasable line.
+  static CartSummary summarizeGroups(
+    List<CartStoreGroup> groups, {
+    List<AppliedCoupon> coupons = const [],
+    int deliveryFeePerStoreSyp = 0,
+  }) {
+    final kept = [
+      for (final group in groups)
+        if (group.lines.isNotEmpty) group,
+    ];
+    if (kept.isEmpty) return CartSummary.empty;
+    var items = 0;
+    var count = 0;
+    var unpriced = false;
+    var blocked = false;
+    var delivery = 0;
+    for (final group in kept) {
+      var buyable = false;
+      for (final line in group.lines) {
+        count += line.quantity;
+        if (!line.purchasable) {
+          blocked = true;
+          continue;
+        }
+        buyable = true;
+        final total = line.lineTotalSyp;
+        if (total == null) {
+          unpriced = true;
+        } else {
+          items += total;
+        }
+      }
+      if (buyable) delivery += group.deliveryFeeSyp;
+    }
+    var discount = 0;
+    for (final coupon in coupons) {
+      discount += coupon.discountSyp;
+    }
+    if (discount > items) discount = items;
+    return CartSummary(
+      groups: kept,
+      itemsTotalSyp: items,
+      deliveryFeePerStoreSyp: deliveryFeePerStoreSyp,
+      deliveryFeeTotalSyp: delivery,
+      discountTotalSyp: discount,
+      grandTotalSyp: unpriced ? null : items - discount + delivery,
+      coupons: coupons,
+      itemCount: count,
+      hasUnpricedLines: unpriced,
+      hasBlockedLines: blocked,
+    );
+  }
+
+  /// Selected lines only (Decision 3). The store fee is included when one of
+  /// its lines is selected; unavailable lines are never counted.
+  // BACKEND: MISSING line selection on the server: computed on the device.
+  static CartSummary summarizeSelected(
+    List<CartLine> lines, {
+    required Set<int> selectedIds,
+    required int deliveryFeePerStoreSyp,
+    List<AppliedCoupon> coupons = const [],
+    List<CartStoreGroup> serverGroups = const [],
+  }) {
+    bool picked(CartLine line) =>
+        line.purchasable && selectedIds.contains(line.id);
+    if (serverGroups.isNotEmpty) {
+      return summarizeGroups(
+        [
+          for (final group in serverGroups)
+            CartStoreGroup(
+              storeId: group.storeId,
+              storeName: group.storeName,
+              storeSlug: group.storeSlug,
+              lines: [
+                for (final line in group.lines)
+                  if (picked(line)) line,
+              ],
+              deliveryFeeSyp: group.deliveryFeeSyp,
+              deliveryFundedBy: group.deliveryFundedBy,
+            ),
+        ],
+        coupons: coupons,
+        deliveryFeePerStoreSyp: deliveryFeePerStoreSyp,
+      );
+    }
+    return summarize(
+      [
+        for (final line in lines)
+          if (picked(line)) line,
+      ],
+      deliveryFeePerStoreSyp: deliveryFeePerStoreSyp,
+      coupons: coupons,
+    );
+  }
 }
 
 // ----------------------------------------------------------------- Checkout
 
-enum DeliveryMethod { courier, pickup }
+/// One method for the whole order (`POST /checkouts {delivery_method}`).
+// BACKEND: AVAILABLE standard / scheduled / pickup_point (express, same_day
+// and seller_delivery exist but have no public list: not shown).
+enum DeliveryMethod {
+  standard,
+  scheduled,
+  pickupPoint;
+
+  /// Names used by the earlier one-page checkout.
+  static const courier = standard;
+  static const pickup = pickupPoint;
+
+  String get apiValue => switch (this) {
+    DeliveryMethod.standard => 'standard',
+    DeliveryMethod.scheduled => 'scheduled',
+    DeliveryMethod.pickupPoint => 'pickup_point',
+  };
+}
 
 /// `/delivery/slots` item.
 class DeliverySlot {
-  const DeliverySlot({required this.id, required this.label});
+  const DeliverySlot({
+    required this.id,
+    required this.label,
+    this.available = true,
+  });
 
   factory DeliverySlot.fromJson(Map<String, dynamic> json) => DeliverySlot(
     id: _str(json['id']) ?? '${json['id']}',
-    label: _str(json['label_ar']) ?? _str(json['label']) ?? '',
+    label:
+        _str(json['label_ar']) ??
+        _str(json['label']) ??
+        _str(json['window_label']) ??
+        '',
+    available: _bool(json['available'], true),
   );
 
   final String id;
   final String label;
+  final bool available;
 }
 
 /// `/pickup-points` item.
@@ -478,13 +758,13 @@ class PickupPoint {
     required this.id,
     required this.name,
     required this.address,
-    required this.hours,
+    this.hours = '',
   });
 
   factory PickupPoint.fromJson(Map<String, dynamic> json) => PickupPoint(
     id: _int(json['id']) ?? 0,
-    name: _str(json['name']) ?? '',
-    address: _str(json['address']) ?? '',
+    name: _str(json['display_name']) ?? _str(json['name']) ?? '',
+    address: _str(json['address_label']) ?? _str(json['address']) ?? '',
     hours: _str(json['hours']) ?? '',
   );
 
@@ -556,8 +836,11 @@ class CheckoutResult {
     this.itemsTotalSyp,
     this.deliveryFeeTotalSyp,
     this.grandTotalSyp,
+    this.discountTotalSyp,
     this.expiresAt,
+    this.paymentWindowHours,
     this.deliveryPromise,
+    this.paymentMethod,
     this.sample = false,
   });
 
@@ -573,8 +856,12 @@ class CheckoutResult {
       itemsTotalSyp: _int(json['items_total_syp']),
       deliveryFeeTotalSyp: _int(json['delivery_fee_total_syp']),
       grandTotalSyp: _int(json['grand_total_syp']),
+      discountTotalSyp: _int(json['discount_total_syp']),
       expiresAt: _date(json['expires_at']),
-      deliveryPromise: promise is Map ? _str(promise['message_ar']) : null,
+      paymentWindowHours: _int(json['payment_window_hours']),
+      deliveryPromise: promise is Map
+          ? (_str(promise['message_ar']) ?? _str(promise['message']))
+          : _str(promise),
       storeOrders: [
         for (final item in _maps(json['store_orders']))
           CheckoutStoreOrder.fromJson(item),
@@ -590,9 +877,30 @@ class CheckoutResult {
   final int? itemsTotalSyp;
   final int? deliveryFeeTotalSyp;
   final int? grandTotalSyp;
+  final int? discountTotalSyp;
   final DateTime? expiresAt;
+  final int? paymentWindowHours;
   final String? deliveryPromise;
+
+  /// The method the shopper picked (app-side; set after placing).
+  final String? paymentMethod;
   final bool sample;
+
+  CheckoutResult withPaymentMethod(String method) => CheckoutResult(
+    publicId: publicId,
+    status: status,
+    paymentStatus: paymentStatus,
+    storeOrders: storeOrders,
+    itemsTotalSyp: itemsTotalSyp,
+    deliveryFeeTotalSyp: deliveryFeeTotalSyp,
+    grandTotalSyp: grandTotalSyp,
+    discountTotalSyp: discountTotalSyp,
+    expiresAt: expiresAt,
+    paymentWindowHours: paymentWindowHours,
+    deliveryPromise: deliveryPromise,
+    paymentMethod: method,
+    sample: sample,
+  );
 
   String get shortId => publicId.length > 8
       ? publicId.substring(0, 8).toUpperCase()

@@ -45,8 +45,9 @@ Future<void> addProductToCart(
     onOptionPicked?.call(picked);
     option = effectiveOption(product, picked);
   }
-  // BACKEND: AVAILABLE POST /carts, POST /carts/{public_id}/lines (cart is a local mock today)
-  await ref
+  // BACKEND: AVAILABLE POST /carts/{public_id}/lines (signed in: the
+  // account's server cart; guest: the device cart).
+  final failure = await ref
       .read(cartProvider.notifier)
       .add(
         CartLineDraft(
@@ -58,6 +59,10 @@ Future<void> addProductToCart(
         ),
       );
   if (!context.mounted) return;
+  if (failure != null) {
+    showToast(context, failure);
+    return;
+  }
   showToast(
     context,
     ShopStrings.addedToCart(quantity),

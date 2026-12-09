@@ -1,3 +1,4 @@
+import 'package:doory_mobile/core/l10n/checkout_strings.dart';
 import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/l10n/shop_strings.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
@@ -70,10 +71,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('خبز صاج'), findsOneWidget);
     expect(find.text('فرن الياسمين'), findsOneWidget);
-    expect(find.text(DooryStrings.demo), findsWidgets);
+    // MD-22: the device cart is a red sample note, not the big banner.
+    expect(find.text(CartStrings.sampleNote), findsOneWidget);
     expect(find.text(ShopStrings.proceedToCheckout), findsOneWidget);
-    expect(find.byType(QuantityStepper), findsOneWidget);
-    // 2 × 6,000 + 5,000 delivery.
+    expect(find.byKey(const ValueKey('cart-stepper-1')), findsOneWidget);
+    // 2 × 6,000 + 5,000 delivery, the line arrives ticked.
     expect(find.textContaining('17,000'), findsWidgets);
   });
 
