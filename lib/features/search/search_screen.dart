@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,11 +23,12 @@ import 'browsing_history.dart';
 import 'recent_searches.dart';
 import 'recommended_shelf.dart';
 import 'search_controller.dart';
+import '../../core/widgets/safe_network_image.dart';
 
 /// Search, laid out after Trendyol's captures 35–38: a back arrow, a grey
 /// field with a camera icon, then one of three bodies:
 /// * landing — recent searches (header + «مسح»), «عمليات بحث مقترحة»,
-///   «تصفح الفئات», then the «سجّل التصفح» shelf and «قطع لك خصيصًا»;
+///   the «سجّل التصفح» shelf, «قطع لك خصيصًا», then «تصفح الفئات» last;
 /// * suggestions — while the shopper types, before submitting;
 /// * results — filter chips, a product count, and the two-column grid.
 ///
@@ -322,8 +322,8 @@ class _SearchBox extends StatelessWidget {
 }
 
 /// Idle body: recent searches with «سجل البحث» and «مسح» (4, then
-/// «عرض المزيد»), «عمليات بحث مقترحة», «تصفح الفئات», then the
-/// «سجّل التصفح» thumbnail shelf and «قطع لك خصيصًا» at the end.
+/// «عرض المزيد»), «عمليات بحث مقترحة», the «سجّل التصفح» thumbnail shelf,
+/// «قطع لك خصيصًا», then «تصفح الفئات» at the very end.
 class _Landing extends ConsumerStatefulWidget {
   const _Landing({required this.onPick});
 
@@ -336,6 +336,15 @@ class _Landing extends ConsumerStatefulWidget {
 class _LandingState extends ConsumerState<_Landing> {
   static const _collapsedCount = 4;
   bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // «سجّل التصفح» shelf: signed in, server views first (no-op for guests).
+    Future.microtask(() {
+      if (mounted) ref.read(browsingHistoryProvider.notifier).refreshServer();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -391,9 +400,9 @@ class _LandingState extends ConsumerState<_Landing> {
             ),
         ],
         _SuggestedSearches(onPick: widget.onPick),
-        if (nodes.isNotEmpty) _BrowseCategories(nodes: nodes),
         if (history.isNotEmpty) _HistoryShelf(items: history.take(10).toList()),
         const RecommendedShelf(),
+        if (nodes.isNotEmpty) _BrowseCategories(nodes: nodes),
       ],
     );
   }
@@ -542,7 +551,7 @@ class _HistoryShelf extends StatelessWidget {
                             Icons.image_outlined,
                             color: DooryColors.textMuted,
                           )
-                        : CachedNetworkImage(
+                        : SafeNetworkImage(
                             imageUrl: card.photoUrl!,
                             fit: BoxFit.cover,
                             memCacheWidth: 210,
@@ -795,8 +804,11 @@ class _Suggestions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // BACKEND: AVAILABLE GET /search/suggest?q= → products[], categories[], stores[], recent[] (not wired; built on device below)
+    // BACKEND: AVAILABLE GET /search/suggest?q= → products[], categories[],
+    // stores[] (wired: [searchSuggestProvider]); recent words, category
+    // names and the sample popular list are matched on the device too.
     final recent = ref.watch(recentSearchesProvider);
+    final server = ref.watch(searchSuggestProvider(typed)).valueOrNull;
     final categories = ref.watch(categoriesProvider);
     final nodes = switch (categories.asData?.value) {
       RepoOk<List<CategoryNode>>(:final data) => data,
@@ -816,6 +828,20 @@ class _Suggestions extends ConsumerWidget {
     }
 
     addAll(recent, _SuggestionKind.history);
+    if (server != null) {
+      // The server already matched these; keep them even without a
+      // literal match on the device.
+      for (final value in server.products) {
+        if (seen.add(value)) {
+          items.add(_Suggestion(value, _SuggestionKind.keyword));
+        }
+      }
+      for (final value in [...server.categories, ...server.stores]) {
+        if (seen.add(value)) {
+          items.add(_Suggestion(value, _SuggestionKind.category));
+        }
+      }
+    }
     addAll(_flatten(nodes).map((node) => node.name), _SuggestionKind.category);
     addAll(popularSearches, _SuggestionKind.popular);
 
@@ -1039,7 +1065,11 @@ class _Results extends ConsumerWidget {
     }
     return [
       header,
-      ProductGridSliver(items: state.items, swipeImages: true),
+      ProductGridSliver(
+        items: state.items,
+        swipeImages: true,
+        showAddToCart: true,
+      ),
       if (state.loadingMore)
         const SliverToBoxAdapter(
           child: Padding(
