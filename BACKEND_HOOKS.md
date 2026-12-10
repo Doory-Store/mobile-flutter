@@ -547,7 +547,7 @@ lib/data/models/home_models.dart. Samples carry the red «تجريبي» badge
 | --- | --- | --- |
 | 1 Category strip | AVAILABLE | `GET /categories` roots (live 10, 8 with `image`). A tap opens the Categories tab on that root. **MISSING (nice to have):** a `show_on_home` / sort flag; roots stay in API order. |
 | 2 Promo carousel | AVAILABLE, **empty live** → red sample | `GET /home` → `banners[]` (= `GET /banners?placement=home_hero` → `items[]`), item `{id, title, image_path, link_url}`. Both empty on live, so 4 sample banners are drawn in code. **MISSING:** a full image URL (only `image_path`; the app assumes `<origin>/storage/<path>`, unverified) and a size guideline (the slot is ≈ 4:1, height = width × 0.26). `link_url` paths `/ar/p|c|s/<ref>` and `/ar/search?q=` open in-app; anything else is ignored. |
-| 3 «تسوق حسب الماركة» | AVAILABLE | `GET /home` → `brands[]` (live 11) in `cms_sections[key=brands_row].payload.brand_ids` order. Tile → `/b/<id>` listing on `GET /products?brand_id=<id>` (live: brand 1 → 50; `brand=` is ignored by `/products`, so `ProductsQuery` now sends `brand_id`; `/search` keeps `brand`, which its validator expects). «عرض الكل» → `/brands` on `GET /brands?page=&per_page=24`. Brand logos on live are tiny `.webp` stubs, so the name fallback often shows. |
+| 3 «تسوق حسب الماركة» | AVAILABLE | `GET /home` → `brands[]` (live 11) in `cms_sections[key=brands_row].payload.brand_ids` order. Tile → `/b/<id>` listing on `GET /products?brand_id=<id>` (live: brand 1 → 50; `brand=` is ignored by `/products`, so `ProductsQuery` now sends `brand_id`; `/search` keeps `brand`, which its validator expects). «عرض الكل» → `/brands` on `GET /brands?page=&per_page=24`. Logos: see «Category and brand images — MD-39». |
 | 4 «عروض اليوم» | AVAILABLE endpoint, **empty live**, shape unverified → red sample | `home.flash_sales[]` `{slug, title, starts_at, ends_at, items[product_option_id, sale_price_minor, stock_cap, sold_count]}` and `home.flash_sale_products[]` (empty, item shape unseen; parsed as product cards). Real data shows automatically with a countdown to `flash_sales[0].ends_at`. **MISSING:** a card payload per flash item (sale price + original price + sold %). Until then: discounted products from `GET /products?per_page=50` (filtered on the phone, no discount filter/sort on the server) and a sample countdown to local midnight. |
 | 5 «مختارات» | AVAILABLE | `home.featured` (live 12). «عرض الكل» → the existing featured collection. |
 | 6 «وصل حديثًا» | AVAILABLE | `home.latest` (live 24); «عرض الكل» → full catalog newest first. |
@@ -555,3 +555,110 @@ lib/data/models/home_models.dart. Samples carry the red «تجريبي» badge
 | 8 «أشياء قد تعجبك» | AVAILABLE | `GET /products?page=&per_page=24` (newest) from page 2, deduped against sections 4–6; 2 pages auto-load, then «عرض المزيد». **MISSING:** a personalised feed (`sort=recommended` or `GET /feed`). |
 | 9 «فئات شائعة» | AVAILABLE | `GET /categories` levels 1 and 2 (live 10 roots, 22 children). **MISSING (nice to have):** a popularity order. |
 | Delivery promise line | AVAILABLE | `home.delivery_promise.message_ar` (kept, below section 9). |
+
+## Product page — MD-33
+
+Every part of the product page checked against the live API (9 Dec 2026,
+unauthenticated GETs on products 519–521 and 529). Samples on this page use
+the **neutral grey «تجريبي» pill** (`SampleBadge.neutral()`), never red.
+Code: lib/features/product/ (`product_screen.dart`, `pdp_sheets.dart`,
+`pdp_shipping_alerts.dart`), lib/data/models/product_engagement_models.dart,
+lib/data/repositories/product_engagement_repository.dart.
+
+| Part | Tag | Endpoint or needed data |
+| --- | --- | --- |
+| Gallery photos | AVAILABLE | `GET /products/{id}` → `photos[]` |
+| Gallery chip | AVAILABLE | `badges[0].label` (green chip); hidden when `badges` is absent |
+| Title, brand | AVAILABLE | `name`, `brand_name` leads the title (store name only when there is no brand). `brand_verified` / `brand_id` are mapped but not shown. |
+| Seller name, link | AVAILABLE | `store.name`, `store.slug` |
+| Seller followers | AVAILABLE | `store.followers_count` (grey sample only if absent) |
+| Seller score | AVAILABLE | `store.average_rating` (chip hidden when null; was a fake 8.9) |
+| Seller verified tick | **MISSING** (grey sample tick) | `store.is_verified` (bool) on `GET /products/{id}` and `GET /stores/{slug}` |
+| Price, old price, discount | AVAILABLE | `price_syp`, `compare_at_syp`, `discount_percent`; per option `options[].price_syp / compare_at_syp / discount_percent` (the picked option's price shows in the buy bar and variant sheet) |
+| Rating, count | AVAILABLE | `average_rating`, `reviews_count` |
+| Reviews list and sheet | AVAILABLE | `GET /products/{id}/reviews?per_page=50` → `data[]{id,rating,comment,seller_reply,created_at}`, `meta.total`. Empty list shows «لا توجد تقييمات بعد». **MISSING:** reviewer name (`author_name`; cards say «متسوّق»), photos, helpful count. `seller_reply` is returned but not shown. |
+| Options, stock | AVAILABLE | `options[]{id,label,available,low_stock_hint}`, `available`, `can_purchase` |
+| Add to cart, favourite | AVAILABLE | unchanged (`POST /carts/{public_id}/lines`, `POST/DELETE /favorites`) |
+| Share | AVAILABLE | `share.url`, `share.share_text` (copied by «نسخ نص المشاركة») |
+| Description | AVAILABLE | `description` |
+| Specs («ميزات المنتج») | AVAILABLE | `buyer_attributes[]{label,value}`; hidden when empty (was a fixed sample). `buyer_highlights` returned, not shown. |
+| Questions and answers | AVAILABLE | `GET /products/{id}/questions?per_page=50` → `data[]{id,question,answer,author,answers[],created_at}`, `meta.total`. Empty (live product 520) shows «لا توجد أسئلة عن هذا المنتج بعد.». Asking (`POST /products/{id}/questions`, auth) is not wired. |
+| Campaign strip and row | AVAILABLE | `campaign_badge{title,detail,code}` (hidden when null). **MISSING:** `ends_at` for a countdown (the strip shows the title). |
+| More campaigns, free-delivery threshold | **MISSING** (sample row) | A list `campaigns[]` per product and the store's free-delivery threshold |
+| Delivery city list | AVAILABLE | `GET /cities` (sample list until it loads) |
+| Expected delivery date | **MISSING** (sample) | `buyer_delivery_rows` is planning placeholder text; needs a per product/city estimate, e.g. `delivery_estimate {min_days,max_days}` |
+| «توصيل سريع من متاجر قريبة» | **MISSING** (sample) | Fast-delivery eligibility per product/area |
+| Delivery partners | **MISSING** (sample) | `delivery_partners[]` per product/city |
+| Payment chips | AVAILABLE (platform-wide) | `GET /payment-guide` → `methods[].label_ar` (COD is not listed on live). **MISSING:** accepted methods per product/store. Failed load → sample chips; empty list → chips hidden. |
+| Doory commitments | **MISSING** (sample copy) | A CMS/meta field for the commitments text |
+| Return policy and summary | **MISSING** (sample) | Per-store `return_policy` text/days (only `POST /orders/{public_id}/return-requests` exists) |
+| Other sellers | **MISSING** (sample) | `GET /products/{id}/offers` → other stores selling the same catalog product |
+| Favourites count line | **MISSING** (grey sample line in the ticker) | `favorites_count` on `GET /products/{id}` |
+| Viewers line | AVAILABLE | `viewer_activity{count,window_hours}` |
+| Same-store shelf | AVAILABLE | `GET /stores/{slug}` → `products`; a sample fallback store is hidden |
+| Similar / related / also viewed | AVAILABLE, **not shown** | `GET /products/{id}/recommendations` → `similar`, `related`, `also_viewed` (8 each live; `bought_together`, `recently_viewed` empty). No section on the page yet (adding one changes the layout). |
+| Price-drop and back-in-stock alerts | AVAILABLE | `POST /product-watches` (unchanged) |
+| «الإبلاغ عن إعلان» | AVAILABLE, not wired | `POST /abuse-reports` (auth) |
+| Visual search camera in the bar | **MISSING** | An image-search endpoint |
+
+## Product page — MD-34
+
+Checked on the live API (9 Dec 2026, unauthenticated GETs). Neutral grey markers only.
+
+| Part | Tag | Endpoint or needed data |
+| --- | --- | --- |
+| Seller reply under a review | AVAILABLE | `GET /products/{id}/reviews` → `seller_reply` (string or null) and `seller_replied_at`. Live: product 521, review 2802 has a reply; hidden when null. Shown in the page list and the reviews sheet in the Q&A seller-answer style. |
+| «منتجات مشابهة» | AVAILABLE | `GET /products/{id}/recommendations` → `similar[]` (product cards, 8 live). Above the same-store shelf; hidden when empty or on failure; «عرض الكل» opens the similar-products page. |
+| Description arrow | UI only | Same `PdpExpandable` rotation as the specs row (200 ms). |
+
+## Product page — MD-35
+
+| Part | Tag | Endpoint or needed data |
+| --- | --- | --- |
+| Create a review | AVAILABLE | `POST /orders/{public_id}/product-reviews` (auth:sanctum). Body `{product_id, rating 1–5 required, comment ≤1000 optional}`; no photos. 422 «التقييم متاح بعد تسليم الطلب» (order not delivered) or «المنتج غير موجود في هذا الطلب». Re-posting for the same order and product updates the review. Live: a GET on the route answers 405 "Supported methods: POST". Allow-listed in `api_transport.dart`. |
+| Is the buyer allowed to review this product? | **MISSING** | `GET /products/{id}` has no `can_review` / purchased flag; no reviewable endpoint (404); order lines expose no `product_id`, so the app cannot tell which delivered order holds the product. Needed: per product `{can_review, has_reviewed, order_public_id}` for the signed-in buyer (or `product_id` on order lines). Until then the button uses sample eligibility with the neutral «تجريبي» pill, and sending shows «غير مدعوم بعد» without calling the API. |
+| Already reviewed | **MISSING** | Reviews carry no author id; same flag as above. |
+| Guests | rule | The button is hidden for guests (a guest cannot have bought the product). |
+
+## Product page — MD-36
+
+| Part | Tag | Endpoint or needed data |
+| --- | --- | --- |
+| «اسأل البائع» | AVAILABLE | `POST /products/{id}/questions` (auth:sanctum). Body `{question}` required string, max 500 (`ProductQuestionController`). 201 `{id, status: "pending", question}`; 422 for empty text or listing-rule text («السؤال فارغ», content guard). New questions are `pending` and only `published` ones appear in `GET /products/{id}/questions`, so the sheet says the question will appear after review. Allow-listed in `api_transport.dart`. A guest is sent to login (`requireAccount`) and returns to the page. |
+
+## Category and brand images — MD-39
+
+Checked 9 Dec 2026 with unauthenticated GETs on the live API and in the backend copy (`CategoryResource`: `'image' => Storage::disk('public')->url(image_path)`; `Brand` model: `logo_path`). Both fields already come back as full URLs. The app still resolves a bare path against `<origin>/storage/` (`resolveStorageUrl` / `storageBaseFor` in `home_models.dart`, used by `buildCategoryTree` and `parseBrand(s)`). Every image goes through `SafeNetworkImage`; null, empty or failed images show the existing fallback.
+
+| Surface | Tag | Field and fallback |
+| --- | --- | --- |
+| Home category strip | AVAILABLE, wired | `GET /categories` → `image`, e.g. `https://doory.elogyc.com/storage/categories/257dae41-…/card.webp` (عام). Fallback: letter-on-pastel disc. |
+| «فئات شائعة» (Home §9) | AVAILABLE, wired (new in MD-39) | Same `image`: a 32 dp photo before each root title and a 24 dp photo in each child chip. Fallback: letter-on-pastel disc. |
+| Categories tab (landing cards, rail page tiles, chips) | AVAILABLE, wired | Same `image`. Fallback: title only on the grey card (landing); letter-on-pastel square (tiles). |
+| «تسوق حسب الماركة» | AVAILABLE, wired | `GET /home` → `brands[].logo_url`, e.g. `https://doory.elogyc.com/storage/brands/bulk-test-brand.webp`. Fallback: brand name on grey. |
+| All-brands page | AVAILABLE, wired | `GET /brands` → `data[].logo_url` (same tile). |
+| Brand page header | AVAILABLE, wired (new in MD-39) | Logo + name above the brand listing. The logo comes with the tapped tile (`?logo=` on `/b/<id>`); a deep link looks it up on `GET /brands?per_page=100` (server caps at 60). Fallback: name on grey. **MISSING:** `GET /brands/{id}` (404). |
+
+**Server files missing (backend action):** live 9 Dec 2026, 13 of 59 categories have `image` and 10 of 11 brands have `logo_url`, but 11 of the 13 category files and all 10 logo files answer **404** (only the two `categories/doory-demo-expansion-dabb3c/…` images, «القرطاسية والمكتب» and «مستلزمات الحيوانات الأليفة», load). The app shows the fallbacks for those until the files are uploaded again (or `storage:link` is fixed) on the server.
+
+## Notifications — MD-41
+
+Checked 10 Dec 2026 in the backend copy (`routes/api.php`, `NotificationController`, `ListBuyerNotifications`, `BuyerNotificationResource`, `BuyerInAppNotifications`, `NotificationEventCatalog`, `ProductWatchAlertNotifier`) and with unauthenticated GETs on the live API (`/notifications` → 401; `/coupons`, `/me/coupons`, `/promotions`, `/vouchers` → 404). No login, no writes.
+
+Screen: four inner tabs «الكل» · «طلباتي» · «كوبوناتي» · «تنبيهات المنتجات». The app classifies each notification by the prefix of its `event_key` (`notificationKindOf` in `features/notifications/notification_kind.dart`).
+
+| Part | Tag | Endpoint, fields, notes |
+| --- | --- | --- |
+| «الكل» (list) | AVAILABLE, wired | `GET /notifications?page=&per_page=` (auth:sanctum, newest first, `per_page` ≤ 50, default 20, `meta.{page,per_page,total,last_page}`). Row: `id`, `event_key`, `title`, `body`, `read_at`, `created_at`. Only `channel = in_app` rows. The app loads the first page of 50 (no infinite scroll yet). |
+| «طلباتي» | AVAILABLE, wired | Same list, rows whose `event_key` starts with `order.`, `payment.`, `checkout.` (also `delivery`, `refund`, `return`). Order events are mandatory in-app (`NotificationEventCatalog::isMandatory`). |
+| Tap on an order row | **MISSING** `order_public_id` | The resource has no order reference, so the tap opens the orders list (`/orders`). Needed: `order_public_id` (uuid) on `BuyerNotification`; the app already opens `/orders/{id}` when it is present. |
+| «تنبيهات المنتجات» | AVAILABLE, wired | Same list, rows with `event_key` `product.price_drop` («انخفاض السعر») and `product.back_in_stock` («عاد للمخزون»), created by `ProductWatchAlertNotifier` for `POST /product-watches` subscribers. |
+| Tap on a product alert | **MISSING** `product_id` | The row only has the product name in `body`. Needed: `product_id` (int) on `BuyerNotification`; the app already opens `/p/{product_id}` when it is present. |
+| Thumbnail picture | **MISSING** `image_url` | Needed: absolute URL of the product, store or coupon image. The app shows it in the round 48 dp thumbnail when present; otherwise an icon per type. |
+| Type / category field | **MISSING** | Needed: `type` (`orders` \| `coupons` \| `product_alerts` \| `other`) on `BuyerNotification`, plus `?type=` on `GET /notifications` so each tab can page on its own. Until then the app derives it from `event_key`. `NotificationEventCatalog::categoryFor` has only `orders`, `promotions` and `account`. |
+| «كوبوناتي» | **MISSING** | The only coupon endpoints are `POST /carts/{public_id}/coupons` and `DELETE /carts/{public_id}/coupons/{code}` (apply or remove a code). No list of the coupons a buyer holds, and no `coupon.*` notification event is sent. The tab shows 3 sample coupons, each with the red «تجريبي» badge, plus any real notification whose `event_key` contains `coupon` or `voucher`. Needed: `GET /me/coupons` → `{data: [{id, code, title_ar, description_ar, discount_type: "percent"\|"fixed"\|"free_delivery", discount_value, min_order_syp, starts_at, expires_at, store_id?, status: "active"\|"used"\|"expired"}]}`, and a `coupon.received` / `coupon.expiring` event for the inbox. |
+| Mark one read | AVAILABLE, wired | `POST /notifications/{id}/read` → the updated row (403 for another buyer's row, 404 unknown). The app marks it read at once and rolls back on failure. |
+| Mark all read | **MISSING** | No endpoint: «تعليم الكل كمقروء» sends one POST per unread row. Needed: `POST /notifications/read-all` → 204. |
+| Unread count (bell badge) | **MISSING** | The badge counts the unread rows of the loaded page. Needed: `unread_count` in `meta` of `GET /notifications` (or `GET /notifications/unread-count`). |
+| Unread filter | **MISSING** | `?unread=1` on `GET /notifications`. |
+| Preferences | AVAILABLE, not wired here | `GET/PATCH /me/notification-preferences` (settings screen; unchanged by MD-41). |
