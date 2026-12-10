@@ -7,9 +7,11 @@ import '../../core/network/api_transport.dart';
 import '../../core/network/auth_token.dart';
 import '../account/account_scope.dart';
 import '../models/catalog_models.dart';
+import '../models/product_engagement_models.dart';
 import 'catalog_repository.dart';
 import 'home_repository.dart';
 import 'meta_repository.dart';
+import 'product_engagement_repository.dart';
 import 'product_repository.dart';
 import 'repo_result.dart';
 import 'search_repository.dart';
@@ -164,3 +166,73 @@ final storeProvider = FutureProvider.autoDispose
           .watch(storeRepositoryProvider)
           .fetch(slug, cancelToken: cancel);
     });
+
+// ------------------------------------------------- Product page (MD-33)
+
+final productEngagementRepositoryProvider =
+    Provider<ProductEngagementRepository>((ref) {
+      return ProductEngagementRepository(
+        ref.watch(apiTransportProvider),
+        ref.watch(appConfigProvider),
+        ref.watch(authTransportProvider),
+      );
+    });
+
+/// `GET /products/{id}/reviews` for the product page.
+final productReviewPageProvider = FutureProvider.autoDispose
+    .family<RepoResult<ProductReviewPage>, int>((ref, id) {
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      return ref
+          .watch(productEngagementRepositoryProvider)
+          .reviews(id, cancelToken: cancel);
+    });
+
+/// `GET /products/{id}/questions` for the product page.
+final productQuestionsProvider = FutureProvider.autoDispose
+    .family<RepoResult<ProductQuestionPage>, int>((ref, id) {
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      return ref
+          .watch(productEngagementRepositoryProvider)
+          .questions(id, cancelToken: cancel);
+    });
+
+/// `GET /products/{id}/recommendations` → `similar` («منتجات مشابهة»).
+final productSimilarProvider = FutureProvider.autoDispose
+    .family<RepoResult<List<ProductCardModel>>, int>((ref, id) {
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+      return ref
+          .watch(productEngagementRepositoryProvider)
+          .similar(id, cancelToken: cancel);
+    });
+
+/// The signed-in buyer's review eligibility for a product (MD-35; sample
+/// until the backend exposes it).
+final productReviewEligibilityProvider = FutureProvider.autoDispose
+    .family<RepoResult<ReviewEligibility>, int>((ref, id) {
+      return ref
+          .watch(productEngagementRepositoryProvider)
+          .reviewEligibility(id);
+    });
+
+/// `GET /payment-guide` labels (product page payment chips).
+final paymentMethodLabelsProvider = FutureProvider<RepoResult<List<String>>>((
+  ref,
+) {
+  final cancel = CancelToken();
+  ref.onDispose(cancel.cancel);
+  return ref
+      .watch(productEngagementRepositoryProvider)
+      .paymentMethods(cancelToken: cancel);
+});
+
+/// `GET /cities` (product page delivery city picker).
+final deliveryCitiesProvider = FutureProvider<RepoResult<List<CityModel>>>((
+  ref,
+) {
+  final cancel = CancelToken();
+  ref.onDispose(cancel.cancel);
+  return ref.watch(metaRepositoryProvider).cities(cancelToken: cancel);
+});
