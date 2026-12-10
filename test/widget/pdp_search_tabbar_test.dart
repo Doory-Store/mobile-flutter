@@ -47,6 +47,12 @@ Map<String, dynamic> _product() => {
   'average_rating': 3.9,
   'reviews_count': 10,
   'share': {'url': 'https://example.test/ar/p/7-zayt'},
+  // MD-33: the features table is live (`buyer_attributes`), hidden when empty.
+  'buyer_attributes': [
+    {'label': 'الحجم', 'value': '750 مل'},
+    {'label': 'بلد المنشأ', 'value': 'سوريا'},
+    {'label': 'طريقة الحفظ', 'value': 'مكان بارد وجاف'},
+  ],
 };
 
 Future<SharedPreferences> _prefs([Map<String, Object> values = const {}]) {
@@ -281,7 +287,7 @@ void main() {
       expect(find.text(ShopStrings.priceDropAlert), findsNothing);
     });
 
-    testWidgets('alert rows toggle on the device and colour missing copy', (
+    testWidgets('alert rows toggle on the device and mark missing copy grey', (
       tester,
     ) async {
       await _phone(tester);
@@ -297,7 +303,9 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       final date = tester.widget<Text>(find.text(PdpMock.expectedDelivery));
-      expect(date.style?.color, DooryColors.backendMissing);
+      // MD-33: sample copy on the product page is grey, never red.
+      expect(date.style?.color, DooryColors.textSecondary);
+      expect(date.style?.color, isNot(DooryColors.backendMissing));
 
       await tester.scrollUntilVisible(
         find.text(PdpStrings.priceDropAlert),
@@ -355,52 +363,54 @@ void main() {
       expect(find.text('https://example.test/ar/p/7-zayt'), findsOneWidget);
     });
 
-    testWidgets('seller: live follower count under «تابع», red verified tick', (
-      tester,
-    ) async {
-      await _phone(tester);
-      final prefs = await _prefs();
-      await tester.pumpWidget(
-        _host(
-          prefs,
-          _pdpTransport(
-            store: {
-              'id': 3,
-              'name': 'بقالية أبو سليم',
-              'slug': 'abu-saleem',
-              'followers_count': 1500,
-            },
+    testWidgets(
+      'seller: live follower count under «تابع», grey verified tick',
+      (tester) async {
+        await _phone(tester);
+        final prefs = await _prefs();
+        await tester.pumpWidget(
+          _host(
+            prefs,
+            _pdpTransport(
+              store: {
+                'id': 3,
+                'name': 'بقالية أبو سليم',
+                'slug': 'abu-saleem',
+                'followers_count': 1500,
+              },
+            ),
+            const ProductScreen(ref: '7-zayt'),
           ),
-          const ProductScreen(ref: '7-zayt'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final followers = find.byKey(const ValueKey('pdp-seller-followers'));
-      await _scrollTo(tester, followers);
+        );
+        await tester.pumpAndSettle();
+        final followers = find.byKey(const ValueKey('pdp-seller-followers'));
+        await _scrollTo(tester, followers);
 
-      final text = tester.widget<Text>(followers);
-      expect(text.data, '1.5 ألف متابع');
-      expect(text.style?.color, DooryColors.textSecondary);
-      // Directly under the «تابع» button, sharing its column.
-      final button = find.widgetWithText(OutlinedButton, PdpStrings.follow);
-      expect(
-        tester.getTopLeft(followers).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(button).dy),
-      );
-      expect(
-        tester.getCenter(followers).dx,
-        moreOrLessEquals(tester.getCenter(button).dx, epsilon: 0.5),
-      );
+        final text = tester.widget<Text>(followers);
+        expect(text.data, '1.5 ألف متابع');
+        expect(text.style?.color, DooryColors.textSecondary);
+        // Directly under the «تابع» button, sharing its column.
+        final button = find.widgetWithText(OutlinedButton, PdpStrings.follow);
+        expect(
+          tester.getTopLeft(followers).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(button).dy),
+        );
+        expect(
+          tester.getCenter(followers).dx,
+          moreOrLessEquals(tester.getCenter(button).dx, epsilon: 0.5),
+        );
 
-      // No verified flag in the API: a red sample tick beside the name.
-      final tick = tester.widget<Icon>(
-        find.byKey(const ValueKey('pdp-seller-verified')),
-      );
-      expect(tick.color, DooryColors.backendMissing);
-      expect(find.byTooltip(PdpStrings.verifiedSeller), findsOneWidget);
-    });
+        // No verified flag in the API: a grey (neutral) sample tick.
+        final tick = tester.widget<Icon>(
+          find.byKey(const ValueKey('pdp-seller-verified')),
+        );
+        expect(tick.color, DooryColors.textMuted);
+        expect(tick.color, isNot(DooryColors.backendMissing));
+        expect(find.byTooltip(PdpStrings.verifiedSeller), findsOneWidget);
+      },
+    );
 
-    testWidgets('seller: follower count falls back to a red sample', (
+    testWidgets('seller: follower count falls back to a grey sample', (
       tester,
     ) async {
       await _phone(tester);
@@ -414,7 +424,8 @@ void main() {
       final text = tester.widget<Text>(followers);
       expect(text.data, PdpStrings.followers(PdpMock.sellerFollowers));
       expect(text.data, '1.2 ألف متابع');
-      expect(text.style?.color, DooryColors.backendMissing);
+      expect(text.style?.color, DooryColors.textMuted);
+      expect(text.style?.color, isNot(DooryColors.backendMissing));
     });
 
     testWidgets('every row chevron is chevron_right (shown «<» in RTL)', (
@@ -512,11 +523,12 @@ void main() {
         expect(description.width, moreOrLessEquals(other.width, epsilon: 0.01));
       }
       expect(description.left, moreOrLessEquals(pdpRowSideInset));
-      // The description starts open but is not turned.
+      // MD-34: the description starts open and, like «ميزات المنتج», its
+      // arrow is turned a quarter (down) while open (RTL: -0.25).
       final rotation = tester.widget<AnimatedRotation>(
         find.ancestor(of: arrow, matching: find.byType(AnimatedRotation)),
       );
-      expect(rotation.turns, 0);
+      expect(rotation.turns, -0.25);
     });
 
     testWidgets('features row: same chevron, turns to point down when open', (

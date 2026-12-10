@@ -11,18 +11,26 @@ import '../theme/doory_colors.dart';
 class VerifiedSellerBadge extends StatelessWidget {
   const VerifiedSellerBadge({
     required this.sample,
+    this.neutral = false,
     this.iconKey = const ValueKey('pdp-seller-verified'),
     super.key,
   });
 
   final bool sample;
 
+  /// A sample tick in grey instead of red (the product page, MD-33).
+  final bool neutral;
+
   /// Key on the icon itself (tests find the tick by it).
   final Key iconKey;
 
   @override
   Widget build(BuildContext context) {
-    final color = sample ? DooryColors.backendMissing : DooryColors.primary;
+    final color = !sample
+        ? DooryColors.primary
+        : neutral
+        ? DooryColors.textMuted
+        : DooryColors.backendMissing;
     return Semantics(
       label: PdpStrings.verifiedSeller,
       child: Tooltip(

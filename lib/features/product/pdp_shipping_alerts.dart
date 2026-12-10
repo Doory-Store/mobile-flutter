@@ -5,8 +5,10 @@ import '../../core/l10n/pdp_strings.dart';
 import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
-import '../../core/widgets/chrome.dart';
+import '../../core/widgets/sample_badge.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../data/repositories/providers.dart';
+import '../../data/repositories/repo_result.dart';
 import '../account/local_preferences.dart';
 import 'pdp_mock.dart';
 import 'pdp_sheets.dart';
@@ -23,23 +25,30 @@ TextStyle _body(BuildContext context, {Color? color}) =>
     );
 
 /// Shipping, Doory commitments and returns in one card.
-class PdpShippingInfoCard extends StatelessWidget {
+class PdpShippingInfoCard extends ConsumerWidget {
   const PdpShippingInfoCard({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const PdpBlock(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // BACKEND: AVAILABLE GET /payment-guide → methods[].label_ar (platform
+    // wide). A loaded empty list hides the chips; a failed load keeps the
+    // sample chips with the neutral marker.
+    final result = ref.watch(paymentMethodLabelsProvider).asData?.value;
+    final labels = result is RepoOk<List<String>> ? result.data : null;
+    return PdpBlock(
       padding: EdgeInsetsDirectional.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ShippingHeader(),
-          PdpSectionDivider(),
-          _PaymentChips(),
-          PdpSectionDivider(),
-          _CommitmentsSection(),
-          PdpSectionDivider(),
-          _ReturnRow(),
+          const _ShippingHeader(),
+          if (labels == null || labels.isNotEmpty) ...[
+            const PdpSectionDivider(),
+            _PaymentChips(labels: labels),
+          ],
+          const PdpSectionDivider(),
+          const _CommitmentsSection(),
+          const PdpSectionDivider(),
+          const _ReturnRow(),
         ],
       ),
     );
@@ -66,18 +75,18 @@ class _ShippingHeader extends StatelessWidget {
               PdpStrings.shippingTitle,
               style: _strong(context, color: DooryColors.success),
             ),
-            trailing: const [DemoLabel()],
+            trailing: const [SampleBadge.neutral()],
             chevron: const PdpRowChevron(color: DooryColors.success),
           ),
           const SizedBox(height: 4),
           // BACKEND: MISSING delivery partners per product/city
           Text.rich(
             TextSpan(
-              style: _body(context, color: DooryColors.backendMissing),
+              style: _body(context, color: DooryColors.textSecondary),
               children: [
                 TextSpan(
                   text: '${PdpStrings.deliveryPartners}: ',
-                  style: _strong(context, color: DooryColors.backendMissing),
+                  style: _strong(context, color: DooryColors.textSecondary),
                 ),
                 TextSpan(text: PdpMock.deliveryPartners.join(' • ')),
               ],
@@ -90,11 +99,17 @@ class _ShippingHeader extends StatelessWidget {
 }
 
 class _PaymentChips extends StatelessWidget {
-  const _PaymentChips();
+  const _PaymentChips({required this.labels});
+
+  /// Live `/payment-guide` labels, or null to show the sample chips.
+  final List<String>? labels;
 
   @override
   Widget build(BuildContext context) {
-    // BACKEND: MISSING buyer payment-methods list
+    // BACKEND: AVAILABLE GET /payment-guide (platform methods); the per
+    // product accepted-methods list is MISSING.
+    final sample = labels == null;
+    final messages = labels ?? PdpMock.paymentMessages;
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 10, bottom: 12),
       child: SizedBox(
@@ -102,7 +117,7 @@ class _PaymentChips extends StatelessWidget {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-          itemCount: PdpMock.paymentMessages.length,
+          itemCount: messages.length,
           separatorBuilder: (context, index) => const SizedBox(width: 8),
           itemBuilder: (context, index) {
             return Container(
@@ -123,12 +138,19 @@ class _PaymentChips extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      PdpMock.paymentMessages[index],
+                      messages[index],
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: _body(context, color: DooryColors.backendMissing),
+                      style: _body(
+                        context,
+                        color: sample ? DooryColors.textSecondary : null,
+                      ),
                     ),
                   ),
+                  if (sample) ...[
+                    const SizedBox(width: 4),
+                    const SampleBadge.neutral(),
+                  ],
                 ],
               ),
             );
@@ -165,6 +187,7 @@ class _CommitmentsSection extends StatelessWidget {
               PdpStrings.commitmentsTitle,
               style: _strong(context, color: DooryColors.success),
             ),
+            trailing: const [SampleBadge.neutral()],
             chevron: const PdpRowChevron(color: DooryColors.success),
           ),
           const SizedBox(height: 10),
@@ -211,7 +234,7 @@ class _CommitmentsSubCard extends StatelessWidget {
           children: [
             Text(
               title,
-              style: _strong(context, color: DooryColors.backendMissing),
+              style: _strong(context, color: DooryColors.textSecondary),
             ),
             const SizedBox(height: 4),
             for (final item in items)
@@ -223,16 +246,13 @@ class _CommitmentsSubCard extends StatelessWidget {
                     const Icon(
                       Icons.check,
                       size: 16,
-                      color: DooryColors.backendMissing,
+                      color: DooryColors.textSecondary,
                     ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
                         item,
-                        style: _body(
-                          context,
-                          color: DooryColors.backendMissing,
-                        ),
+                        style: _body(context, color: DooryColors.textSecondary),
                       ),
                     ),
                   ],
@@ -273,9 +293,11 @@ class _ReturnRow extends StatelessWidget {
                   PdpMock.returnSummary,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: _body(context, color: DooryColors.backendMissing),
+                  style: _body(context, color: DooryColors.textSecondary),
                 ),
               ),
+              const SizedBox(width: 6),
+              const SampleBadge.neutral(),
             ],
           ),
         ),

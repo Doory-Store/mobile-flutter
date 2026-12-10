@@ -95,9 +95,16 @@ abstract final class PdpStrings {
   static const questionsTitle = 'أسئلة وأجوبة عن المنتج';
   static String all(int count) => 'الكل ($count)';
   static const sellerAnswer = 'إجابة البائع';
-  static const askQuestion = 'اطرح سؤالاً';
-  static const questionHint = 'اكتب سؤالك عن المنتج';
+  static const sellerReply = 'ردّ البائع';
+  static const askQuestion = 'اسأل البائع';
+  static const questionHint = 'اكتب سؤالك للبائع عن المنتج';
   static const sendQuestion = 'إرسال السؤال';
+  static const questionTooLong = 'السؤال أطول من الحد المسموح';
+  static const questionPending =
+      'تم استلام سؤالك. سيظهر بعد مراجعته ثم ردّ البائع عليه.';
+  static const questionPublished = 'تم نشر سؤالك.';
+  static const noQuestions = 'لا توجد أسئلة عن هذا المنتج بعد.';
+  static const anonymousAsker = 'متسوّق';
 
   static const otherSellersTitle = 'البائعون الآخرون';
   static const view = 'عرض';
@@ -109,6 +116,19 @@ abstract final class PdpStrings {
   static const noReviewsForFilter = 'لا توجد تقييمات بهذا التصنيف';
 
   static const similarTitle = 'منتجات من نفس المتجر';
+  static const similarProductsTitle = 'منتجات مشابهة';
+
+  // MD-35: the buyer's own review.
+  static const addReview = 'أضف تقييمك';
+  static const reviewStarsLabel = 'كيف تقيّم المنتج؟';
+  static const reviewRatingRequired = 'اختر عدد النجوم أولاً';
+  static const reviewHint = 'اكتب رأيك بالمنتج (اختياري)';
+  static const sendReview = 'إرسال التقييم';
+  static const reviewSent = 'شكراً، تم نشر تقييمك';
+  static const notSupportedYet = 'غير مدعوم بعد';
+  static const reviewNotSupported =
+      'إرسال التقييم من التطبيق غير مدعوم بعد. سيتاح بعد ربط طلباتك المسلَّمة.';
+  static String starLabel(int n) => '$n من 5';
   static const moreTitle = 'المزيد';
 
   static const addToCart = 'إضافة إلى السلة';

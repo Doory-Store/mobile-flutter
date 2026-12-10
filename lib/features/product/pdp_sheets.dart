@@ -3,14 +3,16 @@ import 'package:flutter/services.dart';
 
 import '../../core/format/date_format.dart';
 import '../../core/format/price_format.dart';
+import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/pdp_strings.dart';
-import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
-import '../../core/widgets/chrome.dart';
+import '../../core/widgets/sample_badge.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/commerce_models.dart';
+import '../../data/models/product_engagement_models.dart';
+import '../../data/repositories/repo_result.dart';
 import '../store/store_screen.dart';
 import 'pdp_mock.dart';
 import '../../core/widgets/safe_network_image.dart';
@@ -20,6 +22,7 @@ Future<void> showPdpShareSheet(
   BuildContext context, {
   required String? url,
   required String name,
+  String? text,
 }) {
   return showDoorySheet<void>(
     context,
@@ -66,7 +69,9 @@ Future<void> showPdpShareSheet(
             leading: const Icon(Icons.text_snippet_outlined),
             title: const Text(PdpStrings.copyShareText),
             onTap: () async {
-              await Clipboard.setData(ClipboardData(text: '$name\n$url'));
+              await Clipboard.setData(
+                ClipboardData(text: text ?? '$name\n$url'),
+              );
               if (sheetContext.mounted) {
                 Navigator.of(sheetContext).pop();
                 showToast(context, PdpStrings.textCopied);
@@ -81,22 +86,30 @@ Future<void> showPdpShareSheet(
 }
 
 /// Delivery city picker (local only).
-Future<String?> showPdpCitySheet(BuildContext context, String? current) {
+Future<String?> showPdpCitySheet(
+  BuildContext context,
+  String? current, {
+  List<String>? cities,
+}) {
+  // `cities` is the live GET /cities list; null (not loaded) keeps the
+  // sample list with the neutral marker.
+  final live = cities != null && cities.isNotEmpty;
   return showDoorySheet<String>(
     context,
     title: PdpStrings.chooseCity,
     builder: (sheetContext) => ListView(
       shrinkWrap: true,
       children: [
-        const Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: DemoLabel(),
+        if (!live)
+          const Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SampleBadge.neutral(),
+            ),
           ),
-        ),
         // BACKEND: AVAILABLE GET /cities (city list; delivery estimate per city: MISSING)
-        for (final city in PdpMock.cities)
+        for (final city in live ? cities : PdpMock.cities)
           ListTile(
             title: Text(city),
             trailing: city == current
@@ -120,7 +133,7 @@ Future<void> showPdpReturnSheet(BuildContext context) {
       children: [
         const Align(
           alignment: AlignmentDirectional.centerStart,
-          child: DemoLabel(),
+          child: SampleBadge.neutral(),
         ),
         const SizedBox(height: 8),
         // BACKEND: MISSING per-store return policy text
@@ -147,7 +160,11 @@ Future<void> showPdpReturnSheet(BuildContext context) {
   );
 }
 
-Future<void> showPdpCampaignSheet(BuildContext context, PdpCampaign campaign) {
+Future<void> showPdpCampaignSheet(
+  BuildContext context,
+  PdpCampaign campaign, {
+  bool sample = true,
+}) {
   return showDoorySheet<void>(
     context,
     title: PdpStrings.campaignsTitle,
@@ -158,17 +175,20 @@ Future<void> showPdpCampaignSheet(BuildContext context, PdpCampaign campaign) {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: DemoLabel(),
-          ),
-          const SizedBox(height: 8),
+          if (sample) ...[
+            const Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SampleBadge.neutral(),
+            ),
+            const SizedBox(height: 8),
+          ],
           Text(
             campaign.title,
             style: DooryTypography.labelStrong(sheetContext),
           ),
           const SizedBox(height: 8),
-          Text(campaign.detail, style: DooryTypography.body(sheetContext)),
+          if (campaign.detail.isNotEmpty)
+            Text(campaign.detail, style: DooryTypography.body(sheetContext)),
           if (campaign.endsIn != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -341,6 +361,16 @@ class _VariantSheet extends StatefulWidget {
 class _VariantSheetState extends State<_VariantSheet> {
   late int? _selected = widget.selectedId;
 
+  /// The picked option's own price (`options[].price_syp`), else the product's.
+  int? _priceFor(ProductDetailModel product) {
+    for (final option in product.options) {
+      if (option.id == _selected && option.priceSyp != null) {
+        return option.priceSyp;
+      }
+    }
+    return product.priceSyp;
+  }
+
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
@@ -370,9 +400,9 @@ class _VariantSheetState extends State<_VariantSheet> {
                       style: DooryTypography.label(context),
                     ),
                     const SizedBox(height: 6),
-                    if (product.priceSyp != null)
+                    if (_priceFor(product) != null)
                       Text(
-                        formatSyp(product.priceSyp!),
+                        formatSyp(_priceFor(product)!),
                         style: DooryTypography.compactPrice(context)
                             .copyWith(color: DooryColors.primary),
                       ),
@@ -492,32 +522,56 @@ class _PdpQuestionCardState extends State<PdpQuestionCard> {
             ),
           ),
           if (q.answer != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsetsDirectional.all(10),
-              decoration: BoxDecoration(
-                color: DooryColors.surfaceSubtle,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.sellerName ?? PdpStrings.sellerAnswer,
-                    style: DooryTypography.labelStrong(context),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    q.answer!,
-                    maxLines: _open ? null : 2,
-                    overflow: _open
-                        ? TextOverflow.visible
-                        : TextOverflow.ellipsis,
-                    style: DooryTypography.label(context),
-                  ),
-                ],
-              ),
+            PdpSellerReply(
+              title: widget.sellerName ?? PdpStrings.sellerAnswer,
+              text: q.answer!,
+              maxLines: _open ? null : 2,
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The seller's grey reply box: the «أسئلة وأجوبة» answer, reused under
+/// reviews (`seller_reply`, MD-34) with a start [indent].
+class PdpSellerReply extends StatelessWidget {
+  const PdpSellerReply({
+    required this.title,
+    required this.text,
+    this.maxLines,
+    this.indent = 0,
+    super.key,
+  });
+
+  final String title;
+  final String text;
+  final int? maxLines;
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsetsDirectional.only(start: indent),
+      padding: const EdgeInsetsDirectional.all(10),
+      decoration: BoxDecoration(
+        color: DooryColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: DooryTypography.labelStrong(context)),
+          const SizedBox(height: 4),
+          Text(
+            text,
+            maxLines: maxLines,
+            overflow: maxLines == null
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
+            style: DooryTypography.label(context),
+          ),
         ],
       ),
     );
@@ -528,6 +582,7 @@ Future<void> showPdpQuestionsSheet(
   BuildContext context, {
   required List<PdpQuestion> questions,
   String? sellerName,
+  VoidCallback? onAsk,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -551,7 +606,6 @@ Future<void> showPdpQuestionsSheet(
                     style: DooryTypography.section(context),
                   ),
                 ),
-                const DemoLabel(),
               ],
             ),
           ),
@@ -575,7 +629,7 @@ Future<void> showPdpQuestionsSheet(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                 ),
-                onPressed: () => showPdpAskSheet(sheetContext),
+                onPressed: onAsk,
                 icon: const Icon(Icons.help_outline),
                 label: const Text(PdpStrings.askQuestion),
               ),
@@ -587,19 +641,28 @@ Future<void> showPdpQuestionsSheet(
   );
 }
 
-/// Question form. Sending is not wired yet.
-Future<void> showPdpAskSheet(BuildContext context) {
+/// «اسأل البائع» sheet (MD-36): a text field with a counter (backend max
+/// 500) and send. [submit] posts the question; a new question is `pending`
+/// moderation, so the sheet says it will appear after review. [onSent] runs
+/// after a successful post (refresh the list). The sign-in gate is the
+/// caller's (a guest never reaches this sheet).
+Future<void> showPdpAskSheet(
+  BuildContext context, {
+  required Future<RepoResult<SubmittedQuestion>> Function(String text) submit,
+  VoidCallback? onSent,
+}) {
   return showDoorySheet<void>(
     context,
     title: PdpStrings.askQuestion,
-    builder: (sheetContext) => _AskForm(parent: context),
+    builder: (sheetContext) => _AskForm(submit: submit, onSent: onSent),
   );
 }
 
 class _AskForm extends StatefulWidget {
-  const _AskForm({required this.parent});
+  const _AskForm({required this.submit, this.onSent});
 
-  final BuildContext parent;
+  final Future<RepoResult<SubmittedQuestion>> Function(String text) submit;
+  final VoidCallback? onSent;
 
   @override
   State<_AskForm> createState() => _AskFormState();
@@ -607,6 +670,9 @@ class _AskForm extends StatefulWidget {
 
 class _AskFormState extends State<_AskForm> {
   final _field = TextEditingController();
+  bool _sending = false;
+  SubmittedQuestion? _sent;
+  String? _error;
 
   @override
   void dispose() {
@@ -614,8 +680,83 @@ class _AskFormState extends State<_AskForm> {
     super.dispose();
   }
 
+  Future<void> _send() async {
+    final text = _field.text.trim();
+    if (text.isEmpty || text.length > QuestionLimits.questionMax) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final result = await widget.submit(text);
+    if (!mounted) return;
+    switch (result) {
+      case RepoOk(:final data):
+        setState(() {
+          _sending = false;
+          _sent = data;
+        });
+        widget.onSent?.call();
+      case RepoRejected(:final message):
+        setState(() {
+          _sending = false;
+          _error = message;
+        });
+      case RepoUnavailable(:final message):
+        setState(() {
+          _sending = false;
+          _error = message ?? DooryStrings.unavailable;
+        });
+      case RepoNotFound():
+        setState(() {
+          _sending = false;
+          _error = DooryStrings.unavailable;
+        });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sent = _sent;
+    if (sent != null) {
+      return Padding(
+        key: const ValueKey('pdp-ask-sent'),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Icon(
+              sent.pending
+                  ? Icons.hourglass_top_rounded
+                  : Icons.check_circle_outline,
+              size: 40,
+              color: sent.pending ? DooryColors.textMuted : DooryColors.success,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              sent.pending
+                  ? PdpStrings.questionPending
+                  : PdpStrings.questionPublished,
+              key: ValueKey(
+                sent.pending ? 'pdp-ask-pending' : 'pdp-ask-published',
+              ),
+              textAlign: TextAlign.center,
+              style: DooryTypography.label(context),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+              ),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text(DooryStrings.close),
+            ),
+          ],
+        ),
+      );
+    }
+    final length = _field.text.trim().length;
+    final tooLong = length > QuestionLimits.questionMax;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
       child: Column(
@@ -623,31 +764,280 @@ class _AskFormState extends State<_AskForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
+            key: const ValueKey('pdp-ask-field'),
             controller: _field,
+            enabled: !_sending,
             minLines: 3,
             maxLines: 5,
-            maxLength: 300,
-            decoration: const InputDecoration(
+            maxLength: QuestionLimits.questionMax,
+            // The counter turns to the error colour past the limit; sending
+            // is blocked instead of silently cutting the text.
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            decoration: InputDecoration(
               hintText: PdpStrings.questionHint,
+              errorText: tooLong ? PdpStrings.questionTooLong : null,
             ),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _error = null),
           ),
-          const SizedBox(height: 8),
+          if (_error != null) ...[
+            Row(
+              key: const ValueKey('pdp-ask-error'),
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  size: 18,
+                  color: DooryColors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(_error!, style: DooryTypography.label(context)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ] else
+            const SizedBox(height: 8),
           FilledButton(
+            key: const ValueKey('pdp-ask-submit'),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
             ),
-            onPressed: _field.text.trim().isEmpty
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    // BACKEND: AVAILABLE POST /products/{id}/questions (auth:sanctum; not wired)
-                    showNotWired(
-                      widget.parent,
-                      feature: ShopStrings.questionFeature,
-                    );
-                  },
-            child: const Text(PdpStrings.sendQuestion),
+            onPressed: _sending || length == 0 || tooLong ? null : _send,
+            child: _sending
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text(PdpStrings.sendQuestion),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Trendyol-style «أضف تقييمك» sheet (MD-35): a 1–5 star picker, an
+/// optional comment (backend max 1000) and send. [submit] is called only
+/// when [eligibility] has a real order ([ReviewEligibility.canSubmit]);
+/// otherwise the send shows a neutral «غير مدعوم بعد» result and nothing is
+/// posted. [onSent] runs after a successful post (refresh the list).
+Future<void> showPdpAddReviewSheet(
+  BuildContext context, {
+  required ReviewEligibility eligibility,
+  required Future<RepoResult<void>> Function(int rating, String? comment)
+  submit,
+  VoidCallback? onSent,
+}) {
+  return showDoorySheet<void>(
+    context,
+    title: PdpStrings.addReview,
+    builder: (sheetContext) => _AddReviewForm(
+      eligibility: eligibility,
+      submit: submit,
+      onSent: onSent,
+    ),
+  );
+}
+
+enum _SendState { idle, sending, sent, unsupported, failed }
+
+class _AddReviewForm extends StatefulWidget {
+  const _AddReviewForm({
+    required this.eligibility,
+    required this.submit,
+    this.onSent,
+  });
+
+  final ReviewEligibility eligibility;
+  final Future<RepoResult<void>> Function(int rating, String? comment) submit;
+  final VoidCallback? onSent;
+
+  @override
+  State<_AddReviewForm> createState() => _AddReviewFormState();
+}
+
+class _AddReviewFormState extends State<_AddReviewForm> {
+  final _field = TextEditingController();
+  int _rating = 0;
+  bool _ratingMissing = false;
+  _SendState _state = _SendState.idle;
+  String? _error;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_rating < ReviewLimits.minRating) {
+      setState(() => _ratingMissing = true);
+      return;
+    }
+    if (!widget.eligibility.canSubmit) {
+      setState(() => _state = _SendState.unsupported);
+      return;
+    }
+    setState(() {
+      _state = _SendState.sending;
+      _error = null;
+    });
+    final result = await widget.submit(_rating, _field.text);
+    if (!mounted) return;
+    switch (result) {
+      case RepoOk():
+        setState(() => _state = _SendState.sent);
+        widget.onSent?.call();
+      case RepoRejected(:final message):
+        setState(() {
+          _state = _SendState.failed;
+          _error = message;
+        });
+      case RepoUnavailable(:final message):
+        setState(() {
+          _state = _SendState.failed;
+          _error = message ?? DooryStrings.unavailable;
+        });
+      case RepoNotFound():
+        setState(() {
+          _state = _SendState.failed;
+          _error = DooryStrings.unavailable;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = _state == _SendState.sent || _state == _SendState.unsupported;
+    if (done) {
+      final sent = _state == _SendState.sent;
+      return Padding(
+        key: ValueKey(sent ? 'pdp-review-sent' : 'pdp-review-unsupported'),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Icon(
+              sent ? Icons.check_circle_outline : Icons.info_outline,
+              size: 40,
+              color: sent ? DooryColors.success : DooryColors.textMuted,
+            ),
+            const SizedBox(height: 8),
+            if (!sent) ...[
+              const Text(
+                PdpStrings.notSupportedYet,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text(
+              sent ? PdpStrings.reviewSent : PdpStrings.reviewNotSupported,
+              textAlign: TextAlign.center,
+              style: DooryTypography.label(context),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+              ),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text(DooryStrings.close),
+            ),
+          ],
+        ),
+      );
+    }
+    final sending = _state == _SendState.sending;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.eligibility.sample)
+            const Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SampleBadge.neutral(),
+            ),
+          Text(
+            PdpStrings.reviewStarsLabel,
+            textAlign: TextAlign.center,
+            style: DooryTypography.label(context),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 1; i <= ReviewLimits.maxRating; i++)
+                IconButton(
+                  key: ValueKey('pdp-review-star-$i'),
+                  tooltip: PdpStrings.starLabel(i),
+                  onPressed: sending
+                      ? null
+                      : () => setState(() {
+                          _rating = i;
+                          _ratingMissing = false;
+                        }),
+                  icon: Icon(
+                    i <= _rating
+                        ? Icons.star_rounded
+                        : Icons.star_border_rounded,
+                    size: 34,
+                    color: i <= _rating
+                        ? DooryColors.rating
+                        : DooryColors.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          if (_ratingMissing)
+            Text(
+              PdpStrings.reviewRatingRequired,
+              key: const ValueKey('pdp-review-rating-required'),
+              textAlign: TextAlign.center,
+              style: DooryTypography.label(context),
+            ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('pdp-review-comment'),
+            controller: _field,
+            enabled: !sending,
+            minLines: 3,
+            maxLines: 5,
+            maxLength: ReviewLimits.commentMax,
+            decoration: const InputDecoration(hintText: PdpStrings.reviewHint),
+          ),
+          if (_state == _SendState.failed && _error != null) ...[
+            Row(
+              key: const ValueKey('pdp-review-error'),
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  size: 18,
+                  color: DooryColors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(_error!, style: DooryTypography.label(context)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          FilledButton(
+            key: const ValueKey('pdp-review-submit'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: sending ? null : _send,
+            child: sending
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text(PdpStrings.sendReview),
           ),
         ],
       ),
@@ -661,6 +1051,7 @@ Future<void> showPdpReviewsSheet(
   required List<Review> reviews,
   required double? averageRating,
   required int reviewsCount,
+  String? sellerName,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -675,6 +1066,7 @@ Future<void> showPdpReviewsSheet(
         reviews: reviews,
         averageRating: averageRating,
         reviewsCount: reviewsCount,
+        sellerName: sellerName,
         controller: controller,
       ),
     ),
@@ -687,11 +1079,13 @@ class _ReviewsSheet extends StatefulWidget {
     required this.averageRating,
     required this.reviewsCount,
     required this.controller,
+    this.sellerName,
   });
 
   final List<Review> reviews;
   final double? averageRating;
   final int reviewsCount;
+  final String? sellerName;
   final ScrollController controller;
 
   @override
@@ -720,7 +1114,6 @@ class _ReviewsSheetState extends State<_ReviewsSheet> {
                 style: DooryTypography.section(context),
               ),
             ),
-            const DemoLabel(),
           ],
         ),
         const SizedBox(height: 8),
@@ -779,7 +1172,10 @@ class _ReviewsSheetState extends State<_ReviewsSheet> {
           for (final review in filtered)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 12),
-              child: PdpReviewCard(review: review),
+              child: PdpReviewCard(
+                review: review,
+                sellerName: widget.sellerName,
+              ),
             ),
       ],
     );
@@ -821,10 +1217,18 @@ class _FilterChip extends StatelessWidget {
 }
 
 class PdpReviewCard extends StatelessWidget {
-  const PdpReviewCard({required this.review, this.width, super.key});
+  const PdpReviewCard({
+    required this.review,
+    this.width,
+    this.sellerName,
+    super.key,
+  });
 
   final Review review;
   final double? width;
+
+  /// Heads the seller reply box (falls back to «ردّ البائع»).
+  final String? sellerName;
 
   @override
   Widget build(BuildContext context) {
@@ -863,6 +1267,17 @@ class PdpReviewCard extends StatelessWidget {
               maxLines: width == null ? null : 3,
               overflow: width == null ? null : TextOverflow.ellipsis,
               style: DooryTypography.body(context),
+            ),
+          ],
+          // BACKEND: AVAILABLE GET /products/{id}/reviews → seller_reply
+          if (review.sellerReply != null) ...[
+            const SizedBox(height: 8),
+            PdpSellerReply(
+              key: ValueKey('pdp-review-reply-${review.id}'),
+              title: sellerName ?? PdpStrings.sellerReply,
+              text: review.sellerReply!,
+              maxLines: width == null ? null : 2,
+              indent: 12,
             ),
           ],
         ],

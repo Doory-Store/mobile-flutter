@@ -2,6 +2,7 @@ import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/l10n/card_strings.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/theme/doory_colors.dart';
+import 'package:doory_mobile/core/widgets/sample_badge.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/core/widgets/social_proof_ticker.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
@@ -150,13 +151,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the favorites message is red and tagged as sample data', (
+  testWidgets('the favorites message is grey and tagged as sample data', (
     tester,
   ) async {
     await _pumpPdp(tester, withViewers: false);
     expect(find.byType(SocialProofTicker), findsOneWidget);
     final rich = tester.widget<RichText>(_line(_favoritesText));
-    expect(_paintedColor(rich), DooryColors.backendMissing);
+    // MD-33: the product page marks samples in grey, never red.
+    expect(_paintedColor(rich), DooryColors.textSecondary);
+    expect(_paintedColor(rich), isNot(DooryColors.backendMissing));
+    expect(find.byType(SampleBadge), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 
