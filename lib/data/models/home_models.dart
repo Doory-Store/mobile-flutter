@@ -51,7 +51,9 @@ String? resolveStorageUrl(String? path, {required String storageBase}) {
   if (value.startsWith('http://') || value.startsWith('https://')) {
     return value;
   }
-  final clean = value.startsWith('/') ? value.substring(1) : value;
+  var clean = value.startsWith('/') ? value.substring(1) : value;
+  // `storage/x.webp` is already relative to the site root.
+  if (clean.startsWith('storage/')) clean = clean.substring(8);
   final base = storageBase.endsWith('/') ? storageBase : '$storageBase/';
   return '$base$clean';
 }
@@ -88,7 +90,11 @@ List<HomeBanner> parseBanners(Object? raw, {required String storageBase}) {
   return out;
 }
 
-BrandTile? parseBrand(Object? item) {
+/// [storageBase] turns a bare storage path in `logo_url` into a full URL.
+// BACKEND: AVAILABLE `logo_url` on `GET /brands` → `data[]` and `GET /home`
+// → `brands[]` (full URL, null when unset; live 9 Dec 2026: 10 of 11 set,
+// all answer 404 so the name tile shows).
+BrandTile? parseBrand(Object? item, {String? storageBase}) {
   if (item is! Map) return null;
   final id = intOrNull(item['id']);
   final name = stringOrNull(item['name']);
@@ -97,18 +103,27 @@ BrandTile? parseBrand(Object? item) {
     id: id,
     name: name.trim(),
     slug: stringOrNull(item['slug']),
-    logoUrl: stringOrNull(item['logo_url']),
+    logoUrl: storageBase == null
+        ? stringOrNull(item['logo_url'])
+        : resolveStorageUrl(
+            stringOrNull(item['logo_url']),
+            storageBase: storageBase,
+          ),
     productCount: intOrNull(item['product_count']) ?? 0,
   );
 }
 
 /// Brands in the curated `cms_sections[key=brands_row].payload.brand_ids`
 /// order first, then the rest in API order.
-List<BrandTile> parseBrands(Object? raw, {List<int> order = const []}) {
+List<BrandTile> parseBrands(
+  Object? raw, {
+  List<int> order = const [],
+  String? storageBase,
+}) {
   if (raw is! List) return const [];
   final brands = [
     for (final item in raw)
-      if (parseBrand(item) case final brand?) brand,
+      if (parseBrand(item, storageBase: storageBase) case final brand?) brand,
   ];
   if (order.isEmpty) return brands;
   final byId = {for (final brand in brands) brand.id: brand};
@@ -162,6 +177,7 @@ HomeContent withHomeExtras(
     brands: parseBrands(
       raw['brands'],
       order: brandsRowOrder(raw['cms_sections']),
+      storageBase: storageBase,
     ),
     // BACKEND: AVAILABLE key `flash_sale_products[]` (empty on live; the
     // item shape is unverified, product cards are assumed).

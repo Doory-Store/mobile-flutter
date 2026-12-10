@@ -197,6 +197,8 @@ class CategoryTile extends StatelessWidget {
   }
 }
 
+// BACKEND: AVAILABLE `GET /categories` → `image` (MD-39); none or a failed
+// load shows the letter-on-pastel square.
 class _TilePhoto extends StatelessWidget {
   const _TilePhoto({required this.node});
 

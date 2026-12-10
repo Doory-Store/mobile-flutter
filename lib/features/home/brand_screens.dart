@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/home_strings.dart';
 import '../../core/routing/home_collection.dart';
+import '../../core/theme/doory_colors.dart';
+import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/safe_network_image.dart';
 import '../../data/models/home_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -12,21 +15,141 @@ import '../listing/listing_screen.dart';
 import 'home_brands.dart';
 
 /// One brand's products: the regular listing (sort, filters, paging) on
-/// `GET /products?brand_id=<id>`.
+/// `GET /products?brand_id=<id>`, under a logo + name header.
 // BACKEND: AVAILABLE `brand_id` on `GET /products` (live: brand 1 → 50).
 class BrandListingScreen extends StatelessWidget {
-  const BrandListingScreen({required this.brandId, this.name, super.key});
+  const BrandListingScreen({
+    required this.brandId,
+    this.name,
+    this.logoUrl,
+    super.key,
+  });
 
   final int brandId;
   final String? name;
 
+  /// From the tapped tile; without it the header looks the brand up.
+  final String? logoUrl;
+
   @override
   Widget build(BuildContext context) {
+    final title = (name == null || name!.trim().isEmpty)
+        ? HomeStrings.brandsPage
+        : name!;
     return ListingScreen(
       slug: brandListingKey(brandId),
-      title: (name == null || name!.trim().isEmpty)
-          ? HomeStrings.brandsPage
-          : name,
+      title: title,
+      header: BrandHeader(brandId: brandId, name: title, logoUrl: logoUrl),
+    );
+  }
+}
+
+/// The brand page's logo, or (deep links) the brand's `logo_url` looked up on
+/// `GET /brands`; null while loading or when the brand has none.
+// BACKEND: MISSING `GET /brands/{id}` (404 on live, 9 Dec 2026), so a deep
+// link reads one `GET /brands` page.
+final brandLogoProvider = FutureProvider.autoDispose.family<String?, int>((
+  ref,
+  brandId,
+) async {
+  final result = await ref.read(catalogRepositoryProvider).brands(perPage: 100);
+  if (result case RepoOk<BrandPage>(:final data)) {
+    for (final brand in data.items) {
+      if (brand.id == brandId) return brand.logoUrl;
+    }
+  }
+  return null;
+});
+
+/// Brand page header: the logo in a white tile (the name on grey when there
+/// is no logo or it fails to load) next to the brand name.
+// BACKEND: AVAILABLE `logo_url` on `GET /brands` / `GET /home` → `brands[]`.
+class BrandHeader extends ConsumerWidget {
+  const BrandHeader({
+    required this.brandId,
+    required this.name,
+    this.logoUrl,
+    super.key,
+  });
+
+  final int brandId;
+  final String name;
+  final String? logoUrl;
+
+  static const logoKey = ValueKey<String>('brand-header-logo');
+  static const fallbackKey = ValueKey<String>('brand-header-fallback');
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final given = logoUrl?.trim();
+    final logo = (given != null && given.isNotEmpty)
+        ? given
+        : ref.watch(brandLogoProvider(brandId)).asData?.value?.trim();
+    final fallback = ColoredBox(
+      key: fallbackKey,
+      color: DooryColors.surfaceSubtle,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsetsDirectional.all(4),
+          child: Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: DooryTypography.family,
+              fontSize: 11,
+              height: 14 / 11,
+              fontWeight: FontWeight.w700,
+              color: DooryColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      color: DooryColors.surface,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 72,
+            height: 48,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: DooryColors.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: DooryColors.border),
+            ),
+            child: logo == null || logo.isEmpty
+                ? fallback
+                : Padding(
+                    padding: const EdgeInsetsDirectional.all(6),
+                    child: SafeNetworkImage(
+                      key: logoKey,
+                      imageUrl: logo,
+                      fit: BoxFit.contain,
+                      memCacheWidth: 220,
+                      errorWidget: (context, url, error) => fallback,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: DooryTypography.body(context).copyWith(
+                fontSize: 16,
+                height: 22 / 16,
+                fontWeight: FontWeight.w700,
+                color: DooryColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

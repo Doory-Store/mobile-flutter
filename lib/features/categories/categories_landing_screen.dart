@@ -208,6 +208,8 @@ class _LandingScroll extends StatelessWidget {
 }
 
 /// One «كل الفئات» card: title top-start, server photo bottom-end.
+// BACKEND: AVAILABLE `GET /categories` → `image` (MD-39); none or a failed
+// load leaves the title on the grey card.
 class CategoryLandingCard extends StatelessWidget {
   const CategoryLandingCard({
     required this.node,

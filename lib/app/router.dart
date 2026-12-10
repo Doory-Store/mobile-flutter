@@ -73,6 +73,7 @@ List<RouteBase> browseRoutes() {
       builder: (context, state) => BrandListingScreen(
         brandId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
         name: state.uri.queryParameters['name'],
+        logoUrl: state.uri.queryParameters['logo'],
       ),
     ),
     GoRoute(

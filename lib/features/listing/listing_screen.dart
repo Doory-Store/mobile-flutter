@@ -16,10 +16,13 @@ import 'listing_filter_screen.dart';
 import 'listing_state.dart';
 
 class ListingScreen extends ConsumerStatefulWidget {
-  const ListingScreen({required this.slug, this.title, super.key});
+  const ListingScreen({required this.slug, this.title, this.header, super.key});
 
   final String slug;
   final String? title;
+
+  /// Scrolls above the results (the brand page's logo header).
+  final Widget? header;
 
   @override
   ConsumerState<ListingScreen> createState() => _ListingScreenState();
@@ -81,7 +84,11 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
                   child: CustomScrollView(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: _body(context, state),
+                    slivers: [
+                      if (widget.header case final header?)
+                        SliverToBoxAdapter(child: header),
+                      ..._body(context, state),
+                    ],
                   ),
                 ),
               ),

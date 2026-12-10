@@ -12,6 +12,8 @@ import 'home_widgets.dart';
 /// own listing, «عرض الكل» every brand.
 // BACKEND: AVAILABLE `GET /home` → `brands[]` in `cms_sections[brands_row]`
 // order; listing `GET /products?brand_id=`; all brands `GET /brands`.
+// BACKEND: AVAILABLE `logo_url` (MD-39); a missing or broken logo shows the
+// name on grey.
 class HomeBrandsRow extends StatelessWidget {
   const HomeBrandsRow({required this.brands, super.key});
 
@@ -92,7 +94,12 @@ class HomeBrandTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => pushBrand(context, brand.id, name: brand.name),
+          onTap: () => pushBrand(
+            context,
+            brand.id,
+            name: brand.name,
+            logoUrl: brand.logoUrl,
+          ),
           child: SizedBox(
             width: width,
             height: 64,

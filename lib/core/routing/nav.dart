@@ -43,11 +43,16 @@ void goCategoryBrowse(BuildContext context, String slug) {
 }
 
 /// «تسوق حسب الماركة» → one brand's listing (`GET /products?brand_id=`).
-void pushBrand(BuildContext context, int id, {String? name}) {
+/// [logoUrl] rides along so the brand header shows the logo at once.
+void pushBrand(BuildContext context, int id, {String? name, String? logoUrl}) {
   final prefix = currentTabPrefix(context);
+  final query = {
+    if (name != null && name.isNotEmpty) 'name': name,
+    if (logoUrl != null && logoUrl.trim().isNotEmpty) 'logo': logoUrl.trim(),
+  };
   final uri = Uri(
     path: '$prefix/b/$id',
-    queryParameters: name == null || name.isEmpty ? null : {'name': name},
+    queryParameters: query.isEmpty ? null : query,
   );
   context.push(uri.toString());
 }
