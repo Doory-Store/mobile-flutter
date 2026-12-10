@@ -445,6 +445,14 @@ abstract final class MockFixtures {
       'read_at': _ago(days: 6),
       'created_at': _ago(days: 6),
     },
+    {
+      'id': 5,
+      'event_key': 'product.price_drop',
+      'title': 'انخفاض السعر',
+      'body': 'انخفض سعر منتج تتابعه. اطلع عليه قبل أن يتغيّر.',
+      'read_at': null,
+      'created_at': _ago(hours: 3),
+    },
   ];
 
   /// `GET /me/notification-preferences`.

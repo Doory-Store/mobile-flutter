@@ -420,18 +420,8 @@ class LiveNotificationRepository implements NotificationRepository {
   Future<List<AppNotification>> list() async =>
       _items = await _api.notifications();
 
-  static AppNotification _read(AppNotification item, DateTime at) {
-    if (item.isRead) return item;
-    return AppNotification(
-      id: item.id,
-      eventKey: item.eventKey,
-      title: item.title,
-      body: item.body,
-      readAt: at,
-      createdAt: item.createdAt,
-      orderPublicId: item.orderPublicId,
-    );
-  }
+  static AppNotification _read(AppNotification item, DateTime at) =>
+      item.markRead(at);
 
   @override
   Future<List<AppNotification>> markRead(int id) async {
