@@ -118,9 +118,8 @@ void main() {
     // Children are not cards, and the rail is not the tab root any more.
     expect(find.text('زيوت وسمون'), findsNothing);
     expect(find.byType(CategoryRail), findsNothing);
-    expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
-    // «جديد» stays hidden until the server sends a flag.
-    expect(find.text(DooryStrings.newBadge), findsNothing);
+    // No visual search and no «جديد» flag: the API has neither.
+    expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
 
     final card = tester.getSize(find.byType(CategoryLandingCard).first);
     expect(card.height, 87);

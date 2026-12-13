@@ -26,7 +26,10 @@ class CatalogRepository {
           '/categories',
           cancelToken: cancelToken,
         );
-        return buildCategoryTree(decodeCategoryList(raw));
+        return buildCategoryTree(
+          decodeCategoryList(raw),
+          storageBase: storageBaseFor(_config.baseUrl),
+        );
       },
     );
   }
@@ -81,7 +84,10 @@ class CatalogRepository {
           cancelToken: cancelToken,
         );
         if (raw is! Map) throw const FormatException('brands');
-        final items = parseBrands(raw['data']);
+        final items = parseBrands(
+          raw['data'],
+          storageBase: storageBaseFor(_config.baseUrl),
+        );
         final meta = raw['meta'];
         return BrandPage(
           items: items,

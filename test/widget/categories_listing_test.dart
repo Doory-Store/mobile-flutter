@@ -1,7 +1,6 @@
 import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/l10n/catalog_strings.dart';
 import 'package:doory_mobile/core/l10n/doory_strings.dart';
-import 'package:doory_mobile/core/l10n/search_strings.dart';
 import 'package:doory_mobile/core/theme/doory_colors.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/core/widgets/chrome.dart';
@@ -128,7 +127,7 @@ void main() {
 
     expect(find.byType(DoorySearchField), findsOneWidget);
     expect(find.byIcon(Icons.search), findsOneWidget);
-    expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
     expect(find.byType(CategoryRail), findsOneWidget);
     expect(find.text('بقالة'), findsWidgets);
     expect(find.text('زيوت وسمون'), findsOneWidget);
@@ -172,7 +171,9 @@ void main() {
 
       expect(find.byType(DoorySearchField), findsOneWidget);
       expect(find.textContaining('بقالة'), findsWidgets);
-      expect(find.text(CatalogStrings.sort), findsOneWidget);
+      // MD-52: the listing sort chip reads «الترتيب».
+      expect(find.text(CatalogStrings.listingSort), findsOneWidget);
+      expect(find.text(CatalogStrings.sort), findsNothing);
       expect(find.text(CatalogStrings.filter), findsOneWidget);
       expect(find.text(CatalogStrings.price), findsOneWidget);
       expect(find.text(CatalogStrings.category), findsOneWidget);
@@ -181,33 +182,31 @@ void main() {
         findsWidgets,
       );
 
-      await tester.tap(find.text(CatalogStrings.sort));
+      await tester.tap(find.text(CatalogStrings.listingSort));
       await tester.pumpAndSettle();
+      // MD-46: only the sorts GET /products accepts.
       expect(find.text(CatalogStrings.sortNewest), findsOneWidget);
-      expect(find.text(CatalogStrings.sortRelevance), findsOneWidget);
-      expect(find.text(CatalogStrings.unsupported), findsWidgets);
-
-      await tester.tap(find.text(CatalogStrings.sortRelevance));
-      await tester.pumpAndSettle();
-      // Unsupported row does not close the sheet.
-      expect(find.text(CatalogStrings.sortNewest), findsOneWidget);
+      expect(find.text(CatalogStrings.sortPriceHigh), findsOneWidget);
+      expect(find.text(CatalogStrings.sortPriceLow), findsOneWidget);
+      for (final gone in [
+        CatalogStrings.sortRelevance,
+        CatalogStrings.sortBestSelling,
+        CatalogStrings.sortFavorites,
+        CatalogStrings.sortMostRated,
+        CatalogStrings.unsupported,
+      ]) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
       await tester.tap(find.byIcon(Icons.close).last);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text(CatalogStrings.filter));
       await tester.pumpAndSettle();
+      // Price, category and brand are live; nothing greyed, no «more».
       expect(find.text(CatalogStrings.brand), findsOneWidget);
-      expect(find.text(CatalogStrings.unsupported), findsWidgets);
+      expect(find.text(CatalogStrings.unsupported), findsNothing);
       expect(find.text(CatalogStrings.showResultsCount(2)), findsOneWidget);
-      // «مزيد من الفلاتر»: shown once, gone after the tap, extra rows stay.
-      final more = find.byKey(const ValueKey('filter-more'));
-      expect(more, findsOneWidget);
-      expect(find.text(CatalogStrings.moreFilters), findsOneWidget);
-      expect(find.text(CatalogStrings.gender), findsNothing);
-      await tester.ensureVisible(more);
-      await tester.tap(more);
-      await tester.pumpAndSettle();
-      expect(more, findsNothing);
+      expect(find.byKey(const ValueKey('filter-more')), findsNothing);
       expect(find.text(CatalogStrings.moreFilters), findsNothing);
       for (final label in [
         CatalogStrings.gender,
@@ -218,8 +217,7 @@ void main() {
         CatalogStrings.discounted,
         CatalogStrings.productType,
       ]) {
-        await tester.ensureVisible(find.text(label));
-        expect(find.text(label), findsOneWidget, reason: label);
+        expect(find.text(label), findsNothing, reason: label);
       }
       await tester.ensureVisible(find.text(CatalogStrings.price).last);
       await tester.pumpAndSettle();
@@ -230,7 +228,7 @@ void main() {
     },
   );
 
-  testWidgets('visual search is not wired', (tester) async {
+  testWidgets('category pages have no visual-search camera', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -240,12 +238,7 @@ void main() {
       _host(prefs, _catalogTransport(), const CategoriesScreen()),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.photo_camera_outlined));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining(SearchStrings.visualSearchFeature),
-      findsWidgets,
-    );
+    expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
   });
 
   testWidgets('listing chip bar chips share the same height and border', (
@@ -263,7 +256,7 @@ void main() {
 
     expect(find.byType(DooryFilterChip), findsNWidgets(4));
     expect(
-      find.widgetWithText(DooryFilterChip, CatalogStrings.sort),
+      find.widgetWithText(DooryFilterChip, CatalogStrings.listingSort),
       findsOneWidget,
     );
     expect(

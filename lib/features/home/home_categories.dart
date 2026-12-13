@@ -38,7 +38,8 @@ bool _categoriesFailed(AsyncValue<RepoResult<List<CategoryNode>>> value) {
 /// §1 Category strip: 74×64 photo chips; a tap opens the Categories tab on
 /// that root (`/categories/browse?root=`).
 // BACKEND: AVAILABLE `GET /categories` (roots in API order; no
-// `show_on_home` / sort flag).
+// `show_on_home` / sort flag). Photos: AVAILABLE `image` (MD-39); none or a
+// failed load shows the letter-on-pastel disc.
 class HomeCategoryStrip extends ConsumerWidget {
   const HomeCategoryStrip({required this.categories, super.key});
 
@@ -232,9 +233,10 @@ class _HomeCategoryChipState extends State<HomeCategoryChip> {
   }
 }
 
-/// §9 «فئات شائعة»: every root (title row) with its level-2 chips.
+/// §9 «فئات شائعة»: every root (title row) with its level-2 chips; each
+/// carries the category photo, or the letter-on-pastel disc without one.
 // BACKEND: AVAILABLE `GET /categories` (levels 1–2 shown; no popularity
-// order, so roots stay in API order).
+// order, so roots stay in API order). Photos: AVAILABLE `image` (MD-39).
 class HomePopularCategories extends StatelessWidget {
   const HomePopularCategories({required this.categories, super.key});
 
@@ -268,6 +270,7 @@ class _PopularGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pastels = DooryTokens.of(context).shortcutPastels;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
       child: Column(
@@ -279,6 +282,15 @@ class _PopularGroup extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 44),
               child: Row(
                 children: [
+                  ExcludeSemantics(
+                    child: CategoryAvatar(
+                      name: root.name,
+                      imageUrl: root.imageUrl,
+                      size: 32,
+                      backgroundColor: pastels.toneAt(root.id),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       root.name,
@@ -307,6 +319,8 @@ class _PopularGroup extends StatelessWidget {
                 for (final child in root.children)
                   _PopularChip(
                     label: child.name,
+                    imageUrl: child.imageUrl,
+                    tone: pastels.toneAt(child.id),
                     onTap: () => pushCategory(context, child.slug),
                   ),
               ],
@@ -318,10 +332,17 @@ class _PopularGroup extends StatelessWidget {
 }
 
 class _PopularChip extends StatefulWidget {
-  const _PopularChip({required this.label, required this.onTap});
+  const _PopularChip({
+    required this.label,
+    required this.onTap,
+    this.imageUrl,
+    this.tone,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final String? imageUrl;
+  final Color? tone;
 
   @override
   State<_PopularChip> createState() => _PopularChipState();
@@ -346,7 +367,7 @@ class _PopularChipState extends State<_PopularChip> {
         onTap: widget.onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 36),
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 14, 0),
           decoration: BoxDecoration(
             color: _pressed ? DooryColors.primarySubtle : DooryColors.surface,
             borderRadius: BorderRadius.circular(18),
@@ -361,15 +382,29 @@ class _PopularChipState extends State<_PopularChip> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
-                child: Text(
-                  widget.label,
-                  style: DooryTypography.label(context).copyWith(
-                    fontSize: 13,
-                    height: 18 / 13,
-                    fontWeight: FontWeight.w600,
-                    color: DooryColors.textPrimary,
-                  ),
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: CategoryAvatar(
+                        name: widget.label,
+                        imageUrl: widget.imageUrl,
+                        size: 24,
+                        backgroundColor: widget.tone,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.label,
+                      style: DooryTypography.label(context).copyWith(
+                        fontSize: 13,
+                        height: 18 / 13,
+                        fontWeight: FontWeight.w600,
+                        color: DooryColors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

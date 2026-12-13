@@ -191,10 +191,22 @@ class _StoreBodyState extends ConsumerState<_StoreBody>
               indicatorSize: TabBarIndicatorSize.tab,
               labelStyle: DooryTypography.labelStrong(context),
               unselectedLabelStyle: DooryTypography.label(context),
+              // MD-53: the default 16dp label padding cut «الصفحة الرئيسية»
+              // with larger text; give each third its full width.
+              labelPadding: EdgeInsets.zero,
               tabs: const [
-                Tab(text: StoreStrings.tabHome),
-                Tab(text: StoreStrings.tabProducts),
-                Tab(text: StoreStrings.tabReviews),
+                // MD-53: «الصفحة الرئيسية» is the right-most tab (RTL). When
+                // it is wider than its third it keeps its full width and
+                // draws into the free space on its left, never past the
+                // right screen edge.
+                Tab(
+                  child: _StoreTabLabel(
+                    StoreStrings.tabHome,
+                    alignRightWhenTooWide: true,
+                  ),
+                ),
+                Tab(child: _StoreTabLabel(StoreStrings.tabProducts)),
+                Tab(child: _StoreTabLabel(StoreStrings.tabReviews)),
               ],
             ),
           ),
@@ -648,6 +660,41 @@ class _AboutStore extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A store tab label drawn at its full width, never faded or scaled down
+/// (MD-53). When it is wider than its tab it overflows the tab, centred, or
+/// aligned to the tab's right edge when [alignRightWhenTooWide] is set.
+class _StoreTabLabel extends StatelessWidget {
+  const _StoreTabLabel(this.text, {this.alignRightWhenTooWide = false});
+
+  final String text;
+  final bool alignRightWhenTooWide;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final tooWide = painter.width > constraints.maxWidth;
+        painter.dispose();
+        return OverflowBox(
+          minWidth: 0,
+          maxWidth: double.infinity,
+          alignment: tooWide && alignRightWhenTooWide
+              ? Alignment.centerRight
+              : Alignment.center,
+          child: Text(text, maxLines: 1, softWrap: false),
+        );
+      },
     );
   }
 }

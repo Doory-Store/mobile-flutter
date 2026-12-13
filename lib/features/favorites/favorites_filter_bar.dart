@@ -65,20 +65,29 @@ class _FavoritesFilterBarState extends State<FavoritesFilterBar> {
   final _focus = FocusNode();
   late bool _open = widget.query.isNotEmpty;
   Timer? _debounce;
+  Timer? _fold;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      // The field stays open while it has text.
+      // The field stays open while it has text. With no text it folds back
+      // into the circle only when focus stays away for a moment: the keyboard
+      // and the focus system hand focus over for a frame or two (MD-48).
+      _fold?.cancel();
       if (!_focus.hasFocus && _controller.text.isEmpty && _open) {
-        setState(() => _open = false);
+        _fold = Timer(const Duration(milliseconds: 400), () {
+          if (mounted && !_focus.hasFocus && _controller.text.isEmpty) {
+            setState(() => _open = false);
+          }
+        });
       }
     });
   }
 
   @override
   void dispose() {
+    _fold?.cancel();
     _debounce?.cancel();
     _controller.dispose();
     _focus.dispose();

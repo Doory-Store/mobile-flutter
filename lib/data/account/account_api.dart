@@ -37,12 +37,30 @@ class SearchSuggestions {
     this.categories = const [],
     this.stores = const [],
     this.recent = const [],
+    this.storeRefs = const [],
   });
 
   final List<String> products;
   final List<String> categories;
   final List<String> stores;
   final List<String> recent;
+
+  /// MD-54: the same `stores[]` with their slug (`{id, name, slug}`), so a
+  /// match can open the store page. Empty when a row has no slug.
+  final List<SuggestedStore> storeRefs;
+}
+
+/// One `stores[]` row of `GET /search/suggest`.
+class SuggestedStore {
+  const SuggestedStore({
+    required this.id,
+    required this.name,
+    required this.slug,
+  });
+
+  final int? id;
+  final String name;
+  final String slug;
 }
 
 /// `GET /carts/{public_id}` (and every cart write) → `CartSummary`.
@@ -312,6 +330,20 @@ class AccountApi {
       products: names(raw['products'], 'name_ar'),
       categories: names(raw['categories'], 'name_ar'),
       stores: names(raw['stores'], 'name'),
+      storeRefs: [
+        if (raw['stores'] case final List list)
+          for (final item in list)
+            if (item is Map)
+              if (stringOrNull(item['name']) case final name?
+                  when name.isNotEmpty)
+                if (stringOrNull(item['slug']) case final slug?
+                    when slug.isNotEmpty)
+                  SuggestedStore(
+                    id: item['id'] is num ? (item['id'] as num).toInt() : null,
+                    name: name,
+                    slug: slug,
+                  ),
+      ],
       recent: [
         if (recent is List)
           for (final item in recent)

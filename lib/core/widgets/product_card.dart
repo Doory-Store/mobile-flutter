@@ -150,6 +150,9 @@ class ProductCard extends ConsumerWidget {
   /// categories listing, search results and the cart's «مقترحات لك» only.
   final bool showAddToCart;
 
+  /// The whole-card tap target (tests).
+  static const tapKey = ValueKey<String>('product-card-tap');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = DooryTokens.of(context);
@@ -158,6 +161,12 @@ class ProductCard extends ConsumerWidget {
         .watch(favoritesProvider)
         .any((item) => item.id == product.id);
 
+    void open() => pushProduct(context, product.ref, card: product);
+
+    // MD-39: one InkWell over the whole card, so a tap anywhere (photo,
+    // in-card gallery, text, empty space) opens the product. The heart and
+    // «إضافة إلى السلة» are deeper tap targets and win the gesture arena; a
+    // sideways drag on the gallery still goes to its PageView.
     final card = Material(
       color: scheme.surface,
       shape: RoundedRectangleBorder(
@@ -165,21 +174,24 @@ class ProductCard extends ConsumerWidget {
         side: BorderSide(color: scheme.outline),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ImageWell(
-            product: product,
-            saved: saved,
-            swipe: swipeImages,
-            gallery: cachedGallery,
-          ),
-          Expanded(
-            child: Semantics(
-              button: true,
-              label: _semantics(product),
-              child: InkWell(
-                onTap: () => pushProduct(context, product.ref, card: product),
+      child: InkWell(
+        key: ProductCard.tapKey,
+        onTap: open,
+        excludeFromSemantics: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _ImageWell(
+              product: product,
+              saved: saved,
+              swipe: swipeImages,
+              gallery: cachedGallery,
+            ),
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: _semantics(product),
+                onTap: open,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 4),
                   child: ExcludeSemantics(
@@ -195,13 +207,20 @@ class ProductCard extends ConsumerWidget {
                 ),
               ),
             ),
-          ),
-          if (showAddToCart)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 6, 6),
-              child: CardAddToCartButton(product: product),
-            ),
-        ],
+            if (showAddToCart)
+              // Claims taps on the block (also when the button is disabled)
+              // so they never fall through to the card and open the product.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: () {},
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 6, 6),
+                  child: CardAddToCartButton(product: product),
+                ),
+              ),
+          ],
+        ),
       ),
     );
 
@@ -266,8 +285,7 @@ class _ImageWell extends StatelessWidget {
                     urls: (gallery?.length ?? 0) > 1
                         ? gallery!
                         : product.imageUrls,
-                    onTap: () =>
-                        pushProduct(context, product.ref, card: product),
+                    // No own onTap: the card-wide InkWell opens the product.
                     imageBuilder: (context, url) =>
                         _Photo(url: url, name: product.name),
                   )

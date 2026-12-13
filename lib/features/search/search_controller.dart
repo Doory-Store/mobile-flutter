@@ -57,6 +57,27 @@ class SearchController extends FamilyNotifier<SearchState, String> {
     await reload();
   }
 
+  /// MD-56: the filter screen's draft (price, one category, brand) in one go.
+  // BACKEND: AVAILABLE GET /search: category (one integer), brand (id),
+  // min_price_syp, max_price_syp, sort (newest | price_asc | price_desc).
+  Future<void> applyFilters(ListingFilters filters) async {
+    final min = filters.minPrice;
+    final max = filters.maxPrice;
+    state = state.copyWith(
+      updatePrices: true,
+      minPrice: min,
+      maxPrice: max,
+      updateCategory: true,
+      categoryId: filters.categoryId,
+      updateBrand: true,
+      brandId: filters.brandId,
+      brandName: filters.brandName,
+      priceRangeError: min != null && max != null && min > max,
+    );
+    if (state.priceRangeError) return;
+    await reload();
+  }
+
   Future<void> toggleCategory(int id) async {
     final next = state.categoryId == id ? null : id;
     state = state.copyWith(updateCategory: true, categoryId: next);
@@ -76,6 +97,7 @@ class SearchController extends FamilyNotifier<SearchState, String> {
     final minPrice = state.minPrice;
     final maxPrice = state.maxPrice;
     final categoryId = state.categoryId;
+    final brandId = state.brandId;
 
     if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
       state = state.copyWith(
@@ -101,6 +123,7 @@ class SearchController extends FamilyNotifier<SearchState, String> {
           ProductsQuery(
             q: _query,
             categoryId: categoryId,
+            brandId: brandId,
             sort: sort,
             minPriceSyp: minPrice,
             maxPriceSyp: maxPrice,

@@ -98,18 +98,8 @@ class NotificationsController extends AsyncNotifier<List<AppNotification>> {
     }
   }
 
-  static AppNotification _asRead(AppNotification item) {
-    if (item.isRead) return item;
-    return AppNotification(
-      id: item.id,
-      eventKey: item.eventKey,
-      title: item.title,
-      body: item.body,
-      readAt: DateTime.now(),
-      createdAt: item.createdAt,
-      orderPublicId: item.orderPublicId,
-    );
-  }
+  static AppNotification _asRead(AppNotification item) =>
+      item.markRead(DateTime.now());
 }
 
 final notificationsProvider =

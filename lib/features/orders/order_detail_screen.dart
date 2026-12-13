@@ -9,7 +9,9 @@ import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/sample_badge.dart';
 import '../../core/widgets/ui_kit.dart';
+import '../../data/mock/sample_order_notices.dart';
 import '../../data/models/commerce_models.dart';
 import '../account/account_providers.dart';
 import '../cart/cart_controller.dart';
@@ -22,6 +24,15 @@ class OrderDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // MD-42: a sample order notification opens its sample order here, marked
+    // «تجريبي»; every other id loads through [orderDetailProvider].
+    final sample = sampleOrderDetail(publicId);
+    if (sample != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text(ShopStrings.orderDetails)),
+        body: _Body(order: sample, sample: true),
+      );
+    }
     final async = ref.watch(orderDetailProvider(publicId));
     return Scaffold(
       appBar: AppBar(title: const Text(ShopStrings.orderDetails)),
@@ -45,9 +56,12 @@ class OrderDetailScreen extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.order});
+  const _Body({required this.order, this.sample = false});
 
   final OrderDetail order;
+
+  /// Sample order from a sample notification: shows the «تجريبي» badge.
+  final bool sample;
 
   Future<void> _reorder(BuildContext context, WidgetRef ref) async {
     final added = await ref.read(cartProvider.notifier).reorder(order);
@@ -102,6 +116,10 @@ class _Body extends ConsumerWidget {
                       style: DooryTypography.section(context),
                     ),
                   ),
+                  if (sample) ...[
+                    const SampleBadge(key: ValueKey('order-sample-badge')),
+                    const SizedBox(width: 8),
+                  ],
                   OrderStatusPill(status: status, label: summary.statusLabel),
                 ],
               ),

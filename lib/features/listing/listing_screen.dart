@@ -5,21 +5,34 @@ import 'package:go_router/go_router.dart';
 import '../../core/l10n/catalog_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/search_strings.dart';
+import '../../core/routing/home_collection.dart';
 import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/ui_kit.dart';
 import 'catalog_widgets.dart';
 import 'listing_controller.dart';
 import 'listing_filter_screen.dart';
 import 'listing_state.dart';
 
 class ListingScreen extends ConsumerStatefulWidget {
-  const ListingScreen({required this.slug, this.title, super.key});
+  const ListingScreen({
+    required this.slug,
+    this.title,
+    this.header,
+    this.categoriesFilterGroup = false,
+    super.key,
+  });
 
   final String slug;
   final String? title;
+
+  /// MD-54: the filter screen gets the live «الفئات» group. On for the
+  /// category routes only (`/c/:slug`); brand and «عرض الكل» leave it off.
+  final bool categoriesFilterGroup;
+
+  /// Scrolls above the results (the brand page's logo header).
+  final Widget? header;
 
   @override
   ConsumerState<ListingScreen> createState() => _ListingScreenState();
@@ -37,8 +50,16 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
   }
 
   bool _nearEnd(ScrollNotification notification) {
+    // Only the page's own vertical list: a card's photo swiper (horizontal,
+    // depth 1) is always "near its end" and must not page the listing.
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final notifier = ref.read(listingProvider(widget.slug).notifier);
     if (notification.metrics.extentAfter < 480) {
-      ref.read(listingProvider(widget.slug).notifier).loadMore();
+      notifier.loadMore();
+    } else {
+      notifier.rearmLoadMore();
     }
     return false;
   }
@@ -70,6 +91,7 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
               state: state,
               slug: widget.slug,
               title: widget.title,
+              categoriesFilterGroup: widget.categoriesFilterGroup,
               onApply: _apply,
             ),
             Expanded(
@@ -81,7 +103,11 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
                   child: CustomScrollView(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: _body(context, state),
+                    slivers: [
+                      if (widget.header case final header?)
+                        SliverToBoxAdapter(child: header),
+                      ..._body(context, state),
+                    ],
                   ),
                 ),
               ),
@@ -191,12 +217,14 @@ class _PinnedHeader extends ConsumerWidget {
     required this.slug,
     required this.onApply,
     this.title,
+    this.categoriesFilterGroup = false,
   });
 
   final TextEditingController controller;
   final ListingState state;
   final String slug;
   final String? title;
+  final bool categoriesFilterGroup;
   final Future<void> Function(ListingFilters?) onApply;
 
   @override
@@ -224,12 +252,7 @@ class _PinnedHeader extends ConsumerWidget {
                     child: DoorySearchField(
                       controller: controller,
                       readOnly: true,
-                      showCamera: true,
                       onTap: () => pushSearch(context),
-                      onCameraTap: () => showNotWired(
-                        context,
-                        feature: SearchStrings.visualSearchFeature,
-                      ),
                     ),
                   ),
                 ),
@@ -238,11 +261,18 @@ class _PinnedHeader extends ConsumerWidget {
           ),
           ListingChipBar(
             sort: state.sort,
+            // MD-52: «الترتيب» instead of «الفرز».
+            sortLabel: CatalogStrings.listingSort,
             filters: state.filters,
             rootCategoryId: state.rootCategoryId,
             children: state.children,
             onSort: () async {
-              final next = await showSortSheet(context, state.sort);
+              final next = await showSortSheet(
+                context,
+                state.sort,
+                rows: backendSortRows,
+                title: CatalogStrings.listingSort,
+              );
               if (next != null && context.mounted) {
                 await ref.read(listingProvider(slug).notifier).setSort(next);
               }
@@ -255,6 +285,12 @@ class _PinnedHeader extends ConsumerWidget {
                 children: state.children,
                 rootCategoryId: state.rootCategoryId,
                 rootCategoryName: title ?? state.categoryName,
+                backendOnly: true,
+                brandFilter: brandIdFromListingKey(slug) == null,
+                // MD-51: slide up from the bottom; Favorites-style price.
+                slideFromBottom: true,
+                favoritesStyle: true,
+                categoriesGroup: categoriesFilterGroup,
               );
               await onApply(next);
             },
@@ -262,6 +298,7 @@ class _PinnedHeader extends ConsumerWidget {
               final next = await showPriceFilterSheet(
                 context,
                 initial: state.filters,
+                favoritesStyle: true,
               );
               await onApply(next);
             },

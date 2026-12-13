@@ -121,10 +121,9 @@ class PdpRowChevron extends StatelessWidget {
       Icon(pdpRowChevronIcon, size: size, color: color);
 }
 
-/// The one row layout shared by the shipping, commitments and free-return
-/// rows and the expandable headers («الميزات», «وصف المنتج»): optional
-/// [leading], the [title] filling the row, [trailing] extras, then the
-/// [chevron] as the last child, so every chevron ends on the same edge.
+/// The row layout of the expandable headers («الميزات», «وصف المنتج»):
+/// optional [leading], the [title] filling the row, [trailing] extras, then
+/// the [chevron] as the last child, so every chevron ends on the same edge.
 class PdpRowLine extends StatelessWidget {
   const PdpRowLine({
     required this.title,
@@ -156,9 +155,8 @@ class PdpRowLine extends StatelessWidget {
 
 /// A row that expands and collapses in place (no navigation).
 ///
-/// The header is a [PdpRowLine] in [pdpRowPadding], the same widget and
-/// insets as the free-return row, so its [PdpRowChevron] lines up with the
-/// other rows' chevrons on the end (left in RTL) edge.
+/// The header is a [PdpRowLine] in [pdpRowPadding], so its [PdpRowChevron]
+/// lines up with the other rows' chevrons on the end (left in RTL) edge.
 class PdpExpandable extends StatefulWidget {
   const PdpExpandable({
     required this.title,

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/l10n/doory_strings.dart';
 import '../core/routing/home_collection.dart';
 import '../core/widgets/chrome.dart';
+import '../data/mock/sample_order_notices.dart';
 import '../data/models/catalog_models.dart';
 import '../features/account/account_screen.dart';
 import '../features/account/phone_change_screen.dart';
@@ -73,12 +74,16 @@ List<RouteBase> browseRoutes() {
       builder: (context, state) => BrandListingScreen(
         brandId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
         name: state.uri.queryParameters['name'],
+        logoUrl: state.uri.queryParameters['logo'],
       ),
     ),
     GoRoute(
       path: 'c/:slug',
-      builder: (context, state) =>
-          ListingScreen(slug: state.pathParameters['slug']!),
+      builder: (context, state) => ListingScreen(
+        slug: state.pathParameters['slug']!,
+        // MD-54: the category routes get the «الفئات» filter group.
+        categoriesFilterGroup: true,
+      ),
     ),
     GoRoute(
       path: 'p/:ref',
@@ -200,6 +205,10 @@ List<RouteBase> flowRoutes() {
 /// opens over the page, see `requireAccount` in
 /// `features/auth/account_gate.dart`).
 bool requiresAccount(String path) {
+  // A sample order from a sample notification (MD-42) has no account data.
+  if (path.startsWith('/orders/') && isSampleOrderId(path.substring(8))) {
+    return false;
+  }
   if (path == '/orders' || path.startsWith('/orders/')) return true;
   if (path == '/profile' || path.startsWith('/profile/')) return true;
   if (path == '/sessions') return true;

@@ -37,7 +37,7 @@ class AppConfig {
 
   bool get hasBaseUrl => baseUrl.isNotEmpty;
 
-  static const defaultBaseUrl = 'https://doory.elogyc.com/api/v1';
+  static const defaultBaseUrl = 'https://api.dooryy.elogyc.com/api/v1';
   static const defaultTimeoutMs = 4000;
 
   factory AppConfig.fromEnvironment() {

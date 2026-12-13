@@ -1126,6 +1126,11 @@ class OrderDetail {
 // ------------------------------------------------------- Engagement & help
 
 /// `BuyerNotification`.
+///
+/// BACKEND: MISSING `order_public_id`, `product_id` and `image_url`: the live
+/// resource sends only `id`, `event_key`, `title`, `body`, `read_at`,
+/// `created_at`. The app reads the three extra fields when they appear
+/// (BACKEND_HOOKS.md → «Notifications — MD-41») and ignores them otherwise.
 class AppNotification {
   const AppNotification({
     required this.id,
@@ -1135,6 +1140,8 @@ class AppNotification {
     this.readAt,
     this.createdAt,
     this.orderPublicId,
+    this.productId,
+    this.imageUrl,
   });
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
@@ -1146,6 +1153,11 @@ class AppNotification {
       readAt: _date(json['read_at']),
       createdAt: _date(json['created_at']),
       orderPublicId: _str(json['order_public_id']),
+      productId: _int(json['product_id']),
+      imageUrl: switch (_str(json['image_url'])?.trim()) {
+        final url? when url.isNotEmpty => url,
+        _ => null,
+      },
     );
   }
 
@@ -1156,6 +1168,8 @@ class AppNotification {
   final DateTime? readAt;
   final DateTime? createdAt;
   final String? orderPublicId;
+  final int? productId;
+  final String? imageUrl;
 
   bool get isRead => readAt != null;
 
@@ -1167,6 +1181,8 @@ class AppNotification {
     readAt: readAt ?? at,
     createdAt: createdAt,
     orderPublicId: orderPublicId,
+    productId: productId,
+    imageUrl: imageUrl,
   );
 }
 
@@ -1221,6 +1237,8 @@ class Review {
     required this.authorName,
     this.comment,
     this.createdAt,
+    this.sellerReply,
+    this.sellerRepliedAt,
   });
 
   factory Review.fromJson(Map<String, dynamic> json) => Review(
@@ -1229,6 +1247,8 @@ class Review {
     comment: _str(json['comment']),
     authorName: _str(json['author_name']) ?? 'متسوّق',
     createdAt: _date(json['created_at']),
+    sellerReply: _replyText(json['seller_reply']),
+    sellerRepliedAt: _date(json['seller_replied_at']),
   );
 
   final int id;
@@ -1236,6 +1256,17 @@ class Review {
   final String? comment;
   final String authorName;
   final DateTime? createdAt;
+
+  /// `seller_reply` (nullable string) and `seller_replied_at` on
+  /// GET /products/{id}/reviews. BACKEND: AVAILABLE
+  final String? sellerReply;
+  final DateTime? sellerRepliedAt;
+
+  static String? _replyText(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
 }
 
 /// `/help/categories` and `/help/articles` items.

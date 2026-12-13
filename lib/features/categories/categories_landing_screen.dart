@@ -2,12 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/doory_strings.dart';
-import '../../core/l10n/search_strings.dart';
 import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_tokens.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/ui_kit.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -66,9 +64,6 @@ class _CategoriesLandingScreenState
         title: DoorySearchField(
           readOnly: true,
           onTap: () => pushSearch(context),
-          showCamera: true,
-          onCameraTap: () =>
-              showNotWired(context, feature: SearchStrings.visualSearchFeature),
         ),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
@@ -208,22 +203,25 @@ class _LandingScroll extends StatelessWidget {
 }
 
 /// One «كل الفئات» card: title top-start, server photo bottom-end.
+// BACKEND: AVAILABLE `GET /categories` → `image` (MD-39); none or a failed
+// load leaves the title on the grey card.
 class CategoryLandingCard extends StatelessWidget {
   const CategoryLandingCard({
     required this.node,
     required this.onTap,
-    this.showNewBadge = false,
     super.key,
   });
 
   final CategoryNode node;
   final VoidCallback onTap;
 
-  /// «جديد» badge. Built but hidden: no flag on `GET /categories`.
-  // BACKEND: MISSING category `is_new` / badge flag.
-  final bool showNewBadge;
-
   static const height = 87.0;
+
+  /// MD-56: the photo takes this share of the card width (was 0.5) and is
+  /// [photoHeight] tall (was the full 87), so the title keeps the rest of the
+  /// row and a long word such as «مستلزمات» is not broken or cut.
+  static const photoFraction = 0.35;
+  static const photoHeight = 76.0;
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +239,8 @@ class CategoryLandingCard extends StatelessWidget {
             onTap: onTap,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final half = constraints.maxWidth / 2;
+                final photoWidth = constraints.maxWidth * photoFraction;
+                final titleWidth = constraints.maxWidth - photoWidth;
                 return Stack(
                   children: [
                     // BACKEND: MISSING cut-out product art. GET /categories
@@ -250,19 +249,21 @@ class CategoryLandingCard extends StatelessWidget {
                       PositionedDirectional(
                         end: 0,
                         bottom: 0,
-                        width: half,
-                        height: height,
-                        child: _CardPhoto(url: url, showNewBadge: showNewBadge),
+                        width: photoWidth,
+                        height: photoHeight,
+                        child: _CardPhoto(url: url),
                       ),
                     PositionedDirectional(
                       start: 0,
                       top: 0,
-                      width: half,
+                      width: titleWidth,
                       child: Padding(
+                        // MD-56: 8 / 6 side padding (was 10 / 8) so a long word
+                        // such as «القرطاسية» fits at 360 dp, text ×1.3.
                         padding: const EdgeInsetsDirectional.fromSTEB(
-                          10,
                           8,
                           8,
+                          6,
                           0,
                         ),
                         child: Text(
@@ -292,10 +293,9 @@ class CategoryLandingCard extends StatelessWidget {
 }
 
 class _CardPhoto extends StatelessWidget {
-  const _CardPhoto({required this.url, required this.showNewBadge});
+  const _CardPhoto({required this.url});
 
   final String url;
-  final bool showNewBadge;
 
   static const _fadeClear = Color(0x00EEEEEE);
 
@@ -344,36 +344,7 @@ class _CardPhoto extends StatelessWidget {
             ),
           ),
         ),
-        if (showNewBadge)
-          const PositionedDirectional(top: 4, end: 4, child: _NewBadge()),
       ],
-    );
-  }
-}
-
-class _NewBadge extends StatelessWidget {
-  const _NewBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 16,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: DooryColors.danger,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Text(
-        DooryStrings.newBadge,
-        style: TextStyle(
-          fontFamily: 'Cairo',
-          fontSize: 10,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: DooryColors.textOnStrong,
-        ),
-      ),
     );
   }
 }

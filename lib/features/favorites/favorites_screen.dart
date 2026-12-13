@@ -3,11 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/favorites_strings.dart';
 import '../../core/l10n/shop_strings.dart';
-import '../../core/routing/home_collection.dart';
-import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/product_card.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../data/account/account_lists.dart';
 import '../../data/account/account_scope.dart';
@@ -20,7 +17,6 @@ import '../auth/session_controller.dart';
 import '../listing/catalog_widgets.dart';
 import '../search/browsing_history.dart';
 import '../search/browsing_history_screen.dart';
-import '../search/recommended_shelf.dart';
 import '../shell/tab_signal.dart';
 import 'alert_row_card.dart';
 import 'favorite_row_card.dart';
@@ -236,6 +232,7 @@ class _FavoritesTabBodyState extends ConsumerState<_FavoritesTabBody> {
       max: _filter.maxPriceSyp,
       minHint: prices.isEmpty ? null : prices.first,
       maxHint: prices.isEmpty ? null : prices.last,
+      presets: true,
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -416,76 +413,13 @@ class _FavoritesTabBodyState extends ConsumerState<_FavoritesTabBody> {
               ),
             ),
         ],
-        ..._forYouSlivers(
-          context,
-          ref,
-          exclude: {for (final entry in entries) entry.id},
-        ),
       ],
     );
   }
 }
 
-/// «مقترحات لك» at the end of the «المفضلات» tab and the guest page.
-// BACKEND: MISSING personalised «مقترحات لك» feed (red «غير مدعوم»; sample =
-// GET /products?per_page=10, products already saved are left out)
-List<Widget> _forYouSlivers(
-  BuildContext context,
-  WidgetRef ref, {
-  Set<int> exclude = const {},
-}) {
-  final items = [
-    for (final item
-        in ref.watch(recommendedProvider).valueOrNull ??
-            const <ProductCardModel>[])
-      if (!exclude.contains(item.id)) item,
-  ];
-  if (items.isEmpty) return const [];
-  return [
-    SliverToBoxAdapter(
-      child: Padding(
-        // The link's end lines up with the grid's end edge (8 dp, left in
-        // RTL); the title keeps the 16 dp start inset.
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          16,
-          24,
-          ProductCardMetrics.gap,
-          12,
-        ),
-        child: Row(
-          key: const ValueKey('fav-for-you'),
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      FavoritesStrings.forYou,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _t(16, FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const UnsupportedTag(
-                    key: ValueKey('fav-for-you-unsupported'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            ViewAllLink(
-              key: const ValueKey('fav-for-you-view-all'),
-              onTap: () => pushCollection(context, HomeCollection.recommended),
-            ),
-          ],
-        ),
-      ),
-    ),
-    // Same card as the Home shelves, plus the red purchased-by sample line.
-    ProductGridSliver(items: items, showPurchasedBy: true, swipeImages: true),
-  ];
-}
+// MD-47: the red sample «مقترحات لك» section (fav-for-you) was removed from
+// the «المفضلات» tab and the guest page; see BACKEND_GAPS.md.
 
 class _EmptyBlock extends StatelessWidget {
   const _EmptyBlock({
@@ -1001,10 +935,7 @@ class _GuestLayout extends ConsumerWidget {
       ),
       body: CustomScrollView(
         controller: scroll,
-        slivers: [
-          const SliverToBoxAdapter(child: FavoritesGuestCard()),
-          ..._forYouSlivers(context, ref),
-        ],
+        slivers: [const SliverToBoxAdapter(child: FavoritesGuestCard())],
       ),
     );
   }

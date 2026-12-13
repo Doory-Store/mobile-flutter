@@ -3,47 +3,69 @@ import '../../data/models/product_query.dart';
 
 enum ListingFailure { none, unavailable, rejected, notFound }
 
-/// Draft / applied listing filters. [brand] is kept for the UI row but is
-/// not sent: GET /products ignores `brand`.
+/// Draft / applied listing filters. [brandId] is sent as `brand_id`
+/// (`GET /products`); [brandName] is only the summary under the filter row.
 class ListingFilters {
   const ListingFilters({
     this.categoryId,
+    this.categoryIds = const {},
     this.minPrice,
     this.maxPrice,
-    this.brand,
+    this.brandId,
+    this.brandName,
   });
 
   static const empty = ListingFilters();
 
+  /// The category id `GET /products` is sent (`category=`). Null = the page's
+  /// own category.
   final int? categoryId;
+
+  /// MD-55: the sub-categories ticked in the «الفئات» group. One tick is sent
+  /// as [categoryId]; two or more cannot be sent yet.
+  // BACKEND: MISSING `GET /products` takes a single integer `category` (a
+  // comma list is read as its first id, `category[]=` as id 1), so a
+  // multi-pick falls back to the page's own category. See BACKEND_GAPS.md.
+  final Set<int> categoryIds;
   final int? minPrice;
   final int? maxPrice;
-  final String? brand;
+  final int? brandId;
+  final String? brandName;
 
   bool get hasPrice => minPrice != null || maxPrice != null;
 
   int activeCount({int? rootCategoryId}) {
     var n = 0;
     if (hasPrice) n++;
-    if (categoryId != null && categoryId != rootCategoryId) n++;
-    if (brand != null && brand!.isNotEmpty) n++;
+    if (categoryIds.isNotEmpty ||
+        (categoryId != null && categoryId != rootCategoryId)) {
+      n++;
+    }
+    if (brandId != null) n++;
     return n;
   }
 
   ListingFilters copyWith({
     int? categoryId,
+    Set<int>? categoryIds,
     int? minPrice,
     int? maxPrice,
-    String? brand,
+    int? brandId,
+    String? brandName,
     bool clearCategory = false,
     bool clearPrice = false,
     bool clearBrand = false,
   }) {
     return ListingFilters(
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+      // A single-category change (the chip sheet) drops the ticked set.
+      categoryIds:
+          categoryIds ??
+          (clearCategory || categoryId != null ? const {} : this.categoryIds),
       minPrice: clearPrice ? null : (minPrice ?? this.minPrice),
       maxPrice: clearPrice ? null : (maxPrice ?? this.maxPrice),
-      brand: clearBrand ? null : (brand ?? this.brand),
+      brandId: clearBrand ? null : (brandId ?? this.brandId),
+      brandName: clearBrand ? null : (brandName ?? this.brandName),
     );
   }
 }
@@ -161,6 +183,8 @@ class SearchState {
     this.minPrice,
     this.maxPrice,
     this.categoryId,
+    this.brandId,
+    this.brandName,
     this.priceRangeError = false,
   });
 
@@ -185,7 +209,21 @@ class SearchState {
   final int? minPrice;
   final int? maxPrice;
   final int? categoryId;
+
+  /// MD-56: `GET /search?brand=<id>`; [brandName] is only the row summary.
+  final int? brandId;
+  final String? brandName;
   final bool priceRangeError;
+
+  /// The filter screen's view of the applied filters (price, one category,
+  /// brand).
+  ListingFilters get filters => ListingFilters(
+    categoryId: categoryId,
+    minPrice: minPrice,
+    maxPrice: maxPrice,
+    brandId: brandId,
+    brandName: brandName,
+  );
 
   bool get isEmptyQuery => query.trim().isEmpty;
 
@@ -214,6 +252,9 @@ class SearchState {
     bool updatePrices = false,
     int? categoryId,
     bool updateCategory = false,
+    int? brandId,
+    String? brandName,
+    bool updateBrand = false,
     bool? priceRangeError,
   }) {
     return SearchState(
@@ -233,6 +274,8 @@ class SearchState {
       minPrice: updatePrices ? minPrice : (minPrice ?? this.minPrice),
       maxPrice: updatePrices ? maxPrice : (maxPrice ?? this.maxPrice),
       categoryId: updateCategory ? categoryId : (categoryId ?? this.categoryId),
+      brandId: updateBrand ? brandId : (brandId ?? this.brandId),
+      brandName: updateBrand ? brandName : (brandName ?? this.brandName),
       priceRangeError: priceRangeError ?? this.priceRangeError,
     );
   }

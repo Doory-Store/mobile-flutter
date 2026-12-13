@@ -16,30 +16,9 @@ abstract final class PdpStrings {
   static String photoCounter(int index, int total) => '$index/$total';
 
   static const specialCode = 'رمز خاص لك';
-  static String endsIn(String left) => 'ينتهي خلال $left';
 
   static String ratingsCount(int count) => '$count من التقييمات';
   static String favoritesCount(String count) => '$count من التفضيلات';
-
-  static const expectedDelivery = 'التسليم المتوقع';
-  static const chooseAddress = 'اختر العنوان';
-  static const chooseCity = 'اختر مدينة التسليم';
-  static const fastDelivery = 'توصيل سريع من متاجر قريبة';
-  static String deliverTo(String city) => 'التسليم إلى $city';
-
-  static const shippingTitle = 'الشحن والتسليم';
-  static const deliveryPartners = 'شركاء التسليم';
-
-  static const commitmentsTitle = 'التزامات دوري';
-  static const safeShopping = 'التسوق بأمان';
-  static const securePayment = 'الدفع الآمن';
-  static const privacy = 'حماية الخصوصية';
-  static const safeDelivery = 'التسليم الآمن';
-  static const lostRefund = 'ردّ أموال الطلبات المفقودة والتالفة';
-  static const inspectOnDelivery = 'افحص الطلب عند الاستلام';
-
-  static const freeReturn = 'إرجاع سهل';
-  static const returnPolicyTitle = 'سياسة الإرجاع';
 
   static const campaignsTitle = 'العروض المتوفرة';
   static const campaignCode = 'رمز الخصم';
@@ -95,9 +74,43 @@ abstract final class PdpStrings {
   static const questionsTitle = 'أسئلة وأجوبة عن المنتج';
   static String all(int count) => 'الكل ($count)';
   static const sellerAnswer = 'إجابة البائع';
-  static const askQuestion = 'اطرح سؤالاً';
-  static const questionHint = 'اكتب سؤالك عن المنتج';
+  static const sellerReply = 'ردّ البائع';
+  static const askQuestion = 'اسأل البائع';
+  static const questionHint = 'اكتب سؤالك للبائع عن المنتج';
   static const sendQuestion = 'إرسال السؤال';
+  static const questionTooLong = 'السؤال أطول من الحد المسموح';
+  static const questionPending =
+      'تم استلام سؤالك. سيظهر بعد مراجعته ثم ردّ البائع عليه.';
+  static const questionPublished = 'تم نشر سؤالك.';
+
+  // «الإبلاغ عن هذا المنتج» (POST /abuse-reports; the backend takes any
+  // reason text up to 120 characters).
+  static const reportReasonLabel = 'ما سبب الإبلاغ؟';
+  static const reportReasons = <String>[
+    'منتج مخالف أو ممنوع',
+    'معلومات أو صور مضللة',
+    'السعر غير صحيح',
+    'منتج مقلّد',
+    'محتوى مسيء',
+    'سبب آخر',
+  ];
+  static const reportDetailsHint = 'تفاصيل إضافية (اختياري)';
+  static const sendReport = 'إرسال البلاغ';
+  static const reportSent = 'وصلنا بلاغك وسيراجعه فريقنا. شكراً لك.';
+  // MD-44: every failure ends with one of these (the sheet stays usable).
+  static const reportTimeout =
+      'انتهت مهلة الإرسال. تحقق من الاتصال وحاول مجددًا.';
+  static const reportNetwork = 'تعذّر الاتصال بالخادم. تحقق من الإنترنت.';
+  static const reportServer = 'حدث خطأ في الخادم. حاول لاحقًا.';
+  static const reportForbidden = 'لا يمكنك الإبلاغ عن هذا المنتج.';
+  static const reportNotFound = 'لم نجد هذا المنتج، ربما حُذف.';
+  static const reportTooMany = 'أرسلت بلاغات كثيرة. حاول بعد قليل.';
+  static const reportSessionExpired =
+      'انتهت الجلسة. سجّل الدخول من جديد وحاول مرة أخرى.';
+  static const reportInvalid = 'تحقق من البيانات وحاول مجددًا.';
+  static const reportFailed = 'تعذّر إرسال البلاغ. حاول مجددًا.';
+  static const noQuestions = 'لا توجد أسئلة عن هذا المنتج بعد.';
+  static const anonymousAsker = 'متسوّق';
 
   static const otherSellersTitle = 'البائعون الآخرون';
   static const view = 'عرض';
@@ -109,6 +122,7 @@ abstract final class PdpStrings {
   static const noReviewsForFilter = 'لا توجد تقييمات بهذا التصنيف';
 
   static const similarTitle = 'منتجات من نفس المتجر';
+  static const similarProductsTitle = 'منتجات مشابهة';
   static const moreTitle = 'المزيد';
 
   static const addToCart = 'إضافة إلى السلة';

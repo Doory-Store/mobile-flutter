@@ -48,12 +48,14 @@ final favoriteLivePriceProvider = FutureProvider.autoDispose.family<int?, int>((
 enum FavoriteRowAction { similar, share, delete }
 
 /// A Favorites row after Trendyol's capture: a 2:3 photo with the red
-/// «منخفض من» strip, then the Home card's details: the store/brand line,
-/// the product name under it, rating (+ photo-review camera), «خصم صافٍ»,
-/// the price row and «اشترى 20 شخصاً هذا المنتج»; then a quantity field and
+/// «منخفض من» strip, then the store/brand line, the product name under it,
+/// the rating (always: «0» and five empty stars when there is none) with the
+/// photo-review camera, and the price row; then a quantity field and
 /// «إضافة إلى السلة», and a 3-dot menu (similar, share, delete).
 // BACKEND: MISSING stock per card / min-max quantity (client cap of 10)
-// BACKEND: MISSING purchase count, net-discount tag, photo-review flag (red samples)
+// MD-47: the red samples «اشترى 20 شخصاً هذا المنتج» and «خصم صافٍ» were
+// removed (BACKEND_GAPS.md). MD-48: the photo-review camera is back, at
+// Muaz's request, until the backend sends a photo-review flag.
 class FavoriteRowCard extends ConsumerStatefulWidget {
   const FavoriteRowCard({
     required this.entry,
@@ -248,28 +250,13 @@ class _FavoriteRowCardState extends ConsumerState<FavoriteRowCard> {
                                     ),
                                   ),
                                 ),
-                                // Directly under the name (BACKEND: MISSING
-                                // purchase count; red sample).
-                                const SizedBox(height: 2),
-                                _MissingLine(
-                                  key: const ValueKey('fav-row-purchased-by'),
-                                  icon: Icons.shopping_bag_outlined,
-                                  text: CardStrings.purchasedBy(
-                                    CardStrings.samplePurchasedCount,
-                                  ),
-                                ),
-                                if (_card.averageRating != null) ...[
-                                  const SizedBox(height: 4),
-                                  _RatingRow(
-                                    value: _card.averageRating!,
-                                    count: _card.reviewsCount,
-                                  ),
-                                ],
+                                // name → 4 dp → rating → 4 dp → price. MD-48:
+                                // the rating row always shows; with no rating
+                                // it reads «0» with five empty stars.
                                 const SizedBox(height: 4),
-                                const _MissingLine(
-                                  key: ValueKey('fav-row-net-discount'),
-                                  icon: Icons.local_offer_outlined,
-                                  text: CardStrings.netDiscountPlaceholder,
+                                _RatingRow(
+                                  value: _card.averageRating,
+                                  count: _card.reviewsCount,
                                 ),
                                 const SizedBox(height: 4),
                                 if (price != null)
@@ -606,35 +593,6 @@ class _SellerLine extends StatelessWidget {
   }
 }
 
-/// A one-line sample the server does not send yet, in red.
-class _MissingLine extends StatelessWidget {
-  const _MissingLine({required this.icon, required this.text, super.key});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 16,
-      child: Row(
-        children: [
-          Icon(icon, size: 12, color: DooryColors.backendMissing),
-          const SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _t(11, FontWeight.w600, DooryColors.backendMissing, 14),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.quantity,
@@ -749,35 +707,37 @@ class _Unavailable extends StatelessWidget {
   }
 }
 
-/// Home card order: «4.5 ★★★★☆ (270) 📷».
+/// Home card order: «4.5 ★★★★☆ (270) 📷». With no rating ([value] null):
+/// «0» and five empty stars, no review count (MD-48).
 class _RatingRow extends StatelessWidget {
   const _RatingRow({required this.value, required this.count});
 
-  final double value;
+  final double? value;
   final int count;
 
   @override
   Widget build(BuildContext context) {
     final muted = _t(12, FontWeight.w400, DooryColors.textSecondary);
+    final rating = value ?? 0;
     return SizedBox(
       height: 16,
       child: Row(
         children: [
           // BACKEND: AVAILABLE `average_rating`.
           Text(
-            value.toStringAsFixed(1),
+            value == null ? '0' : value!.toStringAsFixed(1),
             style: _t(12, FontWeight.w600, DooryColors.textPrimary),
           ),
           const SizedBox(width: 4),
           for (var i = 1; i <= 5; i++)
             Icon(
-              value >= i
+              rating >= i
                   ? Icons.star
-                  : (value >= i - 0.5 ? Icons.star_half : Icons.star_border),
+                  : (rating >= i - 0.5 ? Icons.star_half : Icons.star_border),
               size: 12,
               color: DooryColors.rating,
             ),
-          if (count > 0) ...[
+          if (value != null && count > 0) ...[
             const SizedBox(width: 4),
             // BACKEND: AVAILABLE `reviews_count`.
             Flexible(

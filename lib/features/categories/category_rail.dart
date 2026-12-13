@@ -5,7 +5,8 @@ import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
 import '../../data/models/catalog_models.dart';
 
-/// Top-level category rail on the start (right) edge. Width 108 dp.
+/// Top-level category rail on the start (right) edge. Width 124 dp (MD-55:
+/// was 108, so a long label such as «مستلزمات الحيوانات الأليفة» shows whole).
 class CategoryRail extends StatelessWidget {
   const CategoryRail({
     required this.roots,
@@ -20,7 +21,7 @@ class CategoryRail extends StatelessWidget {
   final ValueChanged<CategoryNode> onSelect;
   final bool loading;
 
-  static const width = 108.0;
+  static const width = 124.0;
 
   @override
   Widget build(BuildContext context) {
@@ -75,44 +76,51 @@ class CategoryRailItem extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: SizedBox(
-        width: 104,
-        height: 52,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected ? null : DooryColors.surfaceSubtle,
-            gradient: selected
-                ? const LinearGradient(
-                    begin: AlignmentDirectional.centerEnd,
-                    end: AlignmentDirectional.centerStart,
-                    colors: [Color(0xFFFFEEE2), Color(0xFFFFFFFF)],
-                  )
-                : null,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Stack(
-            children: [
-              if (selected)
-                const Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SizedBox(
+        width: CategoryRail.width - 4,
+        // MD-55: 52 dp at least; a long label at a large text size grows the
+        // item (up to three lines) instead of being cut.
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: selected ? null : DooryColors.surfaceSubtle,
+              gradient: selected
+                  ? const LinearGradient(
+                      begin: AlignmentDirectional.centerEnd,
+                      end: AlignmentDirectional.centerStart,
+                      colors: [Color(0xFFFFEEE2), Color(0xFFFFFFFF)],
+                    )
+                  : null,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                if (selected)
+                  const PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
                     width: 2,
-                    height: 52,
                     child: ColoredBox(color: DooryColors.primary),
                   ),
-                ),
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    node.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: label,
+                Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      node.name,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: label,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -69,6 +69,32 @@ String normalizeArabic(String input) {
   return buffer.toString();
 }
 
+/// The search form of a text (MD-48): [normalizeArabic], then Arabic-Indic and
+/// Persian digits as Latin ones, ؤ as و, ئ as ي, and runs of spaces as one.
+String normalizeSearch(String input) {
+  final buffer = StringBuffer();
+  for (final rune in normalizeArabic(input).runes) {
+    if (rune >= 0x0660 && rune <= 0x0669) {
+      buffer.writeCharCode(0x30 + rune - 0x0660);
+    } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+      buffer.writeCharCode(0x30 + rune - 0x06F0);
+    } else if (rune == 0x0624) {
+      buffer.writeCharCode(0x0648);
+    } else if (rune == 0x0626) {
+      buffer.writeCharCode(0x064A);
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  return buffer.toString().trim().split(RegExp(r'\s+')).join(' ');
+}
+
+/// The words of a search text, in search form.
+List<String> searchTokens(String query) {
+  final text = normalizeSearch(query);
+  return text.isEmpty ? const [] : text.split(' ');
+}
+
 /// The price used for filtering and sorting: [livePrices] when known, else
 /// the saved snapshot. Null or ≤ 0 means «no price».
 int? favoritePrice(FavoriteEntry entry, Map<int, int> livePrices) {
@@ -77,17 +103,18 @@ int? favoritePrice(FavoriteEntry entry, Map<int, int> livePrices) {
 }
 
 /// Applies [filter] to [entries] (kept newest first by the controller).
-/// Search matches name, brand and store; items without a price are hidden by
+/// Search matches name, brand and store, word by word in any order (see
+/// [normalizeSearch]); items without a price are hidden by
 /// a price filter and go last in both price sorts.
 List<FavoriteEntry> applyFavoritesFilter(
   List<FavoriteEntry> entries,
   FavoritesFilter filter, {
   Map<int, int> livePrices = const {},
 }) {
-  final needle = normalizeArabic(filter.query);
+  final tokens = searchTokens(filter.query);
   final result = <FavoriteEntry>[
     for (final entry in entries)
-      if (_matches(entry, filter, needle, livePrices)) entry,
+      if (_matches(entry, filter, tokens, livePrices)) entry,
   ];
   if (filter.sort != ProductSort.newest) {
     final ascending = filter.sort == ProductSort.priceAsc;
@@ -108,7 +135,7 @@ List<FavoriteEntry> applyFavoritesFilter(
 bool _matches(
   FavoriteEntry entry,
   FavoritesFilter filter,
-  String needle,
+  List<String> tokens,
   Map<int, int> livePrices,
 ) {
   if (filter.categoryId != null && entry.categoryId != filter.categoryId) {
@@ -120,12 +147,19 @@ bool _matches(
     if (filter.minPriceSyp != null && price < filter.minPriceSyp!) return false;
     if (filter.maxPriceSyp != null && price > filter.maxPriceSyp!) return false;
   }
-  if (needle.isNotEmpty) {
+  if (tokens.isNotEmpty) {
     final card = entry.card;
-    final haystack = normalizeArabic(
+    final haystack = normalizeSearch(
       [card.name, card.brandName ?? '', card.storeName ?? ''].join(' '),
     );
-    if (!haystack.contains(needle)) return false;
+    // Every word must appear somewhere (any order); a word typed with the
+    // «ال» article also matches without it.
+    for (final token in tokens) {
+      final bare = token.length > 3 && token.startsWith('ال')
+          ? token.substring(2)
+          : token;
+      if (!haystack.contains(token) && !haystack.contains(bare)) return false;
+    }
   }
   return true;
 }

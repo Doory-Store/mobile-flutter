@@ -7,7 +7,6 @@ import '../../core/l10n/search_strings.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/routing/nav.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/ui_kit.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -77,11 +76,6 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           child: DoorySearchField(
             readOnly: true,
             onTap: () => pushSearch(context),
-            showCamera: true,
-            onCameraTap: () => showNotWired(
-              context,
-              feature: SearchStrings.visualSearchFeature,
-            ),
           ),
         ),
       ),

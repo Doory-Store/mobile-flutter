@@ -103,12 +103,39 @@ class ProductOptionModel {
     required this.label,
     required this.available,
     required this.lowStock,
+    this.priceSyp,
+    this.compareAtSyp,
+    this.discountPercent,
   });
 
   final int id;
   final String label;
   final bool available;
   final bool lowStock;
+
+  /// `options[].price_syp` / `compare_at_syp` / `discount_percent` on
+  /// GET /products/{id}. BACKEND: AVAILABLE
+  final int? priceSyp;
+  final int? compareAtSyp;
+  final int? discountPercent;
+}
+
+/// One `buyer_attributes[]` row on GET /products/{id}: «الحجم: 750 مل».
+class ProductAttribute {
+  const ProductAttribute({required this.label, required this.value});
+
+  final String label;
+  final String value;
+}
+
+/// `campaign_badge {title, detail, code}` on GET /products/{id}.
+// BACKEND: AVAILABLE campaign_badge; MISSING its end time (`ends_at`).
+class ProductCampaign {
+  const ProductCampaign({required this.title, this.detail, this.code});
+
+  final String title;
+  final String? detail;
+  final String? code;
 }
 
 class ProductDetailModel {
@@ -135,6 +162,16 @@ class ProductDetailModel {
     this.shareUrl,
     this.storeFollowersCount,
     this.storeVerified,
+    this.storeAverageRating,
+    this.brandId,
+    this.brandName,
+    this.brandVerified = false,
+    this.compareAtSyp,
+    this.discountPercent,
+    this.shareText,
+    this.attributes = const [],
+    this.badgeLabels = const [],
+    this.campaign,
     this.sample = false,
   });
 
@@ -142,6 +179,31 @@ class ProductDetailModel {
   final String slug;
   final String name;
   final String? description;
+
+  /// `store.average_rating` on GET /products/{id} (out of 5).
+  // BACKEND: AVAILABLE GET /products/{id} → store.average_rating
+  final double? storeAverageRating;
+
+  /// `brand_id` / `brand_name` / `brand_verified`. BACKEND: AVAILABLE
+  final int? brandId;
+  final String? brandName;
+  final bool brandVerified;
+
+  /// `compare_at_syp` / `discount_percent`: a genuine struck price, if any.
+  final int? compareAtSyp;
+  final int? discountPercent;
+
+  /// `share.share_text`.
+  final String? shareText;
+
+  /// `buyer_attributes[]` (the «ميزات المنتج» table).
+  final List<ProductAttribute> attributes;
+
+  /// `badges[].label`, for example «منتج محلي».
+  final List<String> badgeLabels;
+
+  /// `campaign_badge`, when the product has one.
+  final ProductCampaign? campaign;
   final int? storeId;
   final String? storeName;
   final String? storeSlug;
@@ -170,6 +232,9 @@ class ProductDetailModel {
   final ViewerActivity? viewers;
   final String? shareUrl;
   final bool sample;
+
+  /// The bold lead-in on the title: brand first, store as a fallback.
+  String? get sellerLabel => brandName ?? storeName;
 
   ProductCardModel toCard() {
     return ProductCardModel(
@@ -467,11 +532,15 @@ ProductDetailModel? mapDetail(
   ProductDetailDto dto, {
   bool sample = false,
   int? storeFollowersCount,
+  Map<dynamic, dynamic>? raw,
 }) {
   final id = dto.id;
   final name = dto.name;
   if (id == null || name == null || name.isEmpty) return null;
   final slug = dto.slug;
+  final extras = raw ?? const <dynamic, dynamic>{};
+  final optionPrices = _optionPricesFromRaw(extras['options']);
+  final store = extras['store'];
   return ProductDetailModel(
     id: id,
     slug: slug == null || slug.isEmpty ? '$id' : slug,
@@ -492,6 +561,9 @@ ProductDetailModel? mapDetail(
             label: option.label!,
             available: option.available ?? true,
             lowStock: option.lowStockHint ?? false,
+            priceSyp: optionPrices[option.id]?.$1,
+            compareAtSyp: optionPrices[option.id]?.$2,
+            discountPercent: optionPrices[option.id]?.$3,
           ),
     ],
     priceSyp: dto.priceSyp,
@@ -503,7 +575,91 @@ ProductDetailModel? mapDetail(
     viewers: _mapViewers(dto.viewerActivity),
     shareUrl: dto.share?.url,
     storeFollowersCount: storeFollowersCount,
+    storeAverageRating: store is Map
+        ? _rawDouble(store['average_rating'])
+        : null,
+    brandId: _rawInt(extras['brand_id']),
+    brandName: _rawText(extras['brand_name']),
+    brandVerified: extras['brand_verified'] == true,
+    compareAtSyp: _rawInt(extras['compare_at_syp']),
+    discountPercent: _rawInt(extras['discount_percent']),
+    shareText: extras['share'] is Map
+        ? _rawText((extras['share'] as Map)['share_text'])
+        : null,
+    attributes: _attributesFromRaw(extras['buyer_attributes']),
+    badgeLabels: _badgeLabelsFromRaw(extras['badges']),
+    campaign: _campaignFromRaw(extras['campaign_badge']),
     sample: sample,
+  );
+}
+
+// Extra GET /products/{id} fields read from the raw body, so the freezed
+// DTOs need no regeneration (same approach as [storeFollowersFromRaw]).
+
+int? _rawInt(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
+}
+
+double? _rawDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
+String? _rawText(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+Map<int, (int?, int?, int?)> _optionPricesFromRaw(Object? raw) {
+  final prices = <int, (int?, int?, int?)>{};
+  if (raw is! List) return prices;
+  for (final row in raw) {
+    if (row is! Map) continue;
+    final id = _rawInt(row['id']);
+    if (id == null) continue;
+    prices[id] = (
+      _rawInt(row['price_syp']),
+      _rawInt(row['compare_at_syp']),
+      _rawInt(row['discount_percent']),
+    );
+  }
+  return prices;
+}
+
+List<ProductAttribute> _attributesFromRaw(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final row in raw)
+      if (row is Map &&
+          _rawText(row['label']) != null &&
+          _rawText(row['value']) != null)
+        ProductAttribute(
+          label: _rawText(row['label'])!,
+          value: _rawText(row['value'])!,
+        ),
+  ];
+}
+
+List<String> _badgeLabelsFromRaw(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final row in raw)
+      if (row is Map && _rawText(row['label']) != null) _rawText(row['label'])!,
+  ];
+}
+
+ProductCampaign? _campaignFromRaw(Object? raw) {
+  if (raw is! Map) return null;
+  final title = _rawText(raw['title']);
+  if (title == null) return null;
+  return ProductCampaign(
+    title: title,
+    detail: _rawText(raw['detail']),
+    code: _rawText(raw['code']),
   );
 }
 
@@ -518,7 +674,15 @@ int? storeFollowersFromRaw(Map<dynamic, dynamic> raw) {
   return null;
 }
 
-List<CategoryNode> buildCategoryTree(List<CategoryDto> flat) {
+/// [storageBase] turns a bare storage path in `image` into a full URL
+/// (full URLs are kept as they are).
+// BACKEND: AVAILABLE `GET /categories` → `image` (full URL from
+// `Storage::disk('public')->url(image_path)`, null when unset; live 9 Dec
+// 2026: 13 of 59 set, 11 of those answer 404 so the fallback art shows).
+List<CategoryNode> buildCategoryTree(
+  List<CategoryDto> flat, {
+  String? storageBase,
+}) {
   final byId = <int, CategoryDto>{};
   for (final dto in flat) {
     final id = dto.id;
@@ -548,7 +712,9 @@ List<CategoryNode> buildCategoryTree(List<CategoryDto> flat) {
           id: id,
           name: name,
           slug: slug,
-          imageUrl: dto.image,
+          imageUrl: storageBase == null
+              ? dto.image
+              : resolveStorageUrl(dto.image, storageBase: storageBase),
           children: childrenOf(id),
         ),
       );
