@@ -16,10 +16,20 @@ import 'listing_filter_screen.dart';
 import 'listing_state.dart';
 
 class ListingScreen extends ConsumerStatefulWidget {
-  const ListingScreen({required this.slug, this.title, this.header, super.key});
+  const ListingScreen({
+    required this.slug,
+    this.title,
+    this.header,
+    this.categoriesFilterGroup = false,
+    super.key,
+  });
 
   final String slug;
   final String? title;
+
+  /// MD-54: the filter screen gets the live «الفئات» group. On for the
+  /// category routes only (`/c/:slug`); brand and «عرض الكل» leave it off.
+  final bool categoriesFilterGroup;
 
   /// Scrolls above the results (the brand page's logo header).
   final Widget? header;
@@ -81,6 +91,7 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
               state: state,
               slug: widget.slug,
               title: widget.title,
+              categoriesFilterGroup: widget.categoriesFilterGroup,
               onApply: _apply,
             ),
             Expanded(
@@ -206,12 +217,14 @@ class _PinnedHeader extends ConsumerWidget {
     required this.slug,
     required this.onApply,
     this.title,
+    this.categoriesFilterGroup = false,
   });
 
   final TextEditingController controller;
   final ListingState state;
   final String slug;
   final String? title;
+  final bool categoriesFilterGroup;
   final Future<void> Function(ListingFilters?) onApply;
 
   @override
@@ -277,6 +290,7 @@ class _PinnedHeader extends ConsumerWidget {
                 // MD-51: slide up from the bottom; Favorites-style price.
                 slideFromBottom: true,
                 favoritesStyle: true,
+                categoriesGroup: categoriesFilterGroup,
               );
               await onApply(next);
             },

@@ -79,8 +79,11 @@ List<RouteBase> browseRoutes() {
     ),
     GoRoute(
       path: 'c/:slug',
-      builder: (context, state) =>
-          ListingScreen(slug: state.pathParameters['slug']!),
+      builder: (context, state) => ListingScreen(
+        slug: state.pathParameters['slug']!,
+        // MD-54: the category routes get the «الفئات» filter group.
+        categoriesFilterGroup: true,
+      ),
     ),
     GoRoute(
       path: 'p/:ref',

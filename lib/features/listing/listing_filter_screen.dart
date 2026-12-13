@@ -21,6 +21,7 @@ import 'listing_state.dart';
 enum FilterGroup {
   price,
   category,
+  categories,
   brand,
   gender,
   promo,
@@ -43,6 +44,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     this.backendOnly = false,
     this.brandFilter = false,
     this.favoritesStyle = false,
+    this.categoriesGroup = false,
     super.key,
   });
 
@@ -69,6 +71,15 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
   /// (stacked «من» / «إلى» fields, then the preset ranges). Categories only.
   final bool favoritesStyle;
 
+  /// MD-54: shows the «الفئات» group: every category from `GET /categories`
+  /// (the same provider the categories page reads). Picking one applies it
+  /// as the `category` param of `GET /products`. Opt-in: only the category
+  /// routes turn it on; brand, store, search and favorites keep their
+  /// groups. It stands in for the older sub-category «الفئة» row, which it
+  /// includes.
+  // BACKEND: AVAILABLE GET /categories (tree) + GET /products?category=.
+  final bool categoriesGroup;
+
   static Future<ListingFilters?> open(
     BuildContext context, {
     required ListingFilters initial,
@@ -81,6 +92,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     bool backendOnly = false,
     bool brandFilter = false,
     bool favoritesStyle = false,
+    bool categoriesGroup = false,
     bool slideFromBottom = false,
   }) {
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -95,6 +107,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
       backendOnly: backendOnly,
       brandFilter: brandFilter,
       favoritesStyle: favoritesStyle,
+      categoriesGroup: categoriesGroup,
     );
     // MD-51: Categories opens the filter screen from the bottom up and
     // closes it downward. Other callers keep the platform transition.
@@ -226,6 +239,7 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
               title: switch (_group) {
                 FilterGroup.price => CatalogStrings.price,
                 FilterGroup.category => CatalogStrings.category,
+                FilterGroup.categories => CatalogStrings.categories,
                 FilterGroup.brand => CatalogStrings.brand,
                 _ => CatalogStrings.filter,
               },
@@ -268,7 +282,17 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
         selected: _draft.hasPrice,
         summary: _priceSummary(),
       ),
-      if (widget.children.isNotEmpty)
+      if (widget.categoriesGroup)
+        _GroupRowData(
+          group: FilterGroup.categories,
+          title: CatalogStrings.categories,
+          supported: true,
+          selected:
+              _draft.categoryId != null &&
+              _draft.categoryId != widget.rootCategoryId,
+          summary: _liveCategorySummary(),
+        )
+      else if (widget.children.isNotEmpty)
         _GroupRowData(
           group: FilterGroup.category,
           title: CatalogStrings.category,
@@ -384,6 +408,12 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
         onChanged: (id) => _setDraft(_draft.copyWith(categoryId: id)),
       );
     }
+    if (_group == FilterGroup.categories) {
+      return LiveCategoryFilterEditor(
+        selectedId: _draft.categoryId ?? widget.rootCategoryId,
+        onChanged: (id) => _setDraft(_draft.copyWith(categoryId: id)),
+      );
+    }
     if (_group == FilterGroup.brand) {
       return BrandFilterEditor(
         selectedId: _draft.brandId,
@@ -406,6 +436,19 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     }
     if (min != null) return '${formatSypDigits(min)}+';
     return '– ${formatSypDigits(max!)}';
+  }
+
+  /// The picked category's name from the live tree (null = the page's own).
+  String? _liveCategorySummary() {
+    final id = _draft.categoryId;
+    if (id == null || id == widget.rootCategoryId) return null;
+    final result = ref.watch(categoriesProvider).valueOrNull;
+    final nodes = switch (result) {
+      RepoOk<List<CategoryNode>>(:final data) => data,
+      RepoUnavailable<List<CategoryNode>>(:final sample) => sample,
+      _ => null,
+    };
+    return nodes == null ? null : findCategoryById(nodes, id)?.name;
   }
 
   String? _categorySummary() {
@@ -885,6 +928,117 @@ class CategoryFilterEditor extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// First node with [id] in a category tree, or null.
+CategoryNode? findCategoryById(List<CategoryNode> nodes, int id) {
+  for (final node in nodes) {
+    if (node.id == id) return node;
+    final inChild = findCategoryById(node.children, id);
+    if (inChild != null) return inChild;
+  }
+  return null;
+}
+
+/// MD-54: the «الفئات» group. Every category of `GET /categories` (roots,
+/// then their children indented), one radio row each; the pick becomes the
+/// `category` param of `GET /products`.
+// BACKEND: AVAILABLE GET /categories + GET /products?category= (+
+// include_children, default true on the server).
+class LiveCategoryFilterEditor extends ConsumerWidget {
+  const LiveCategoryFilterEditor({
+    required this.onChanged,
+    this.selectedId,
+    super.key,
+  });
+
+  final int? selectedId;
+  final ValueChanged<int> onChanged;
+
+  static Iterable<(CategoryNode, int)> _flatten(
+    List<CategoryNode> nodes, [
+    int depth = 0,
+  ]) sync* {
+    for (final node in nodes) {
+      yield (node, depth);
+      yield* _flatten(node.children, depth + 1);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(categoriesProvider);
+    return categories.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => StatusMessage(
+        title: DooryStrings.unavailable,
+        actionLabel: DooryStrings.retry,
+        onAction: () => ref.invalidate(categoriesProvider),
+      ),
+      data: (result) {
+        final nodes = switch (result) {
+          RepoOk<List<CategoryNode>>(:final data) => data,
+          RepoUnavailable<List<CategoryNode>>(:final sample) =>
+            sample ?? const <CategoryNode>[],
+          _ => const <CategoryNode>[],
+        };
+        if (nodes.isEmpty) {
+          return StatusMessage(
+            title: result is RepoRejected<List<CategoryNode>>
+                ? result.message
+                : DooryStrings.unavailable,
+            actionLabel: DooryStrings.retry,
+            onAction: () => ref.invalidate(categoriesProvider),
+          );
+        }
+        return ListView(
+          children: [
+            for (final (node, depth) in _flatten(nodes))
+              InkWell(
+                key: ValueKey('filter-category-${node.id}'),
+                onTap: () => onChanged(node.id),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 56),
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      16 + depth * 20.0,
+                      8,
+                      16,
+                      8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selectedId == node.id
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                          color: selectedId == node.id
+                              ? DooryColors.primary
+                              : DooryColors.border,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            node.name,
+                            style: DooryTypography.body(context).copyWith(
+                              fontSize: 14,
+                              fontWeight: depth == 0
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                              color: DooryColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

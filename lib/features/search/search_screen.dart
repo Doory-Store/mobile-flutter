@@ -758,13 +758,16 @@ class _BrowseCategories extends StatelessWidget {
   }
 }
 
-enum _SuggestionKind { keyword, history, category, popular }
+enum _SuggestionKind { keyword, history, category, popular, store }
 
 class _Suggestion {
-  const _Suggestion(this.text, this.kind);
+  const _Suggestion(this.text, this.kind, {this.slug});
 
   final String text;
   final _SuggestionKind kind;
+
+  /// A store row's slug: the row opens the store page instead of searching.
+  final String? slug;
 }
 
 /// Placeholder rows while the first suggestions are prepared.
@@ -836,6 +839,15 @@ class _Suggestions extends ConsumerWidget {
           items.add(_Suggestion(value, _SuggestionKind.keyword));
         }
       }
+      // MD-54: a store whose name matches opens its page. BACKEND: AVAILABLE
+      // GET /search/suggest → stores[] {id, name, slug} (max 5, no paging).
+      for (final store in server.storeRefs) {
+        if (seen.add(store.name)) {
+          items.add(
+            _Suggestion(store.name, _SuggestionKind.store, slug: store.slug),
+          );
+        }
+      }
       for (final value in [...server.categories, ...server.stores]) {
         if (seen.add(value)) {
           items.add(_Suggestion(value, _SuggestionKind.category));
@@ -854,7 +866,14 @@ class _Suggestions extends ConsumerWidget {
           _SuggestionRow(
             item: item,
             typed: typed,
-            onTap: () => onPick(item.text),
+            onTap: () {
+              final slug = item.slug;
+              if (slug != null) {
+                pushStore(context, slug);
+              } else {
+                onPick(item.text);
+              }
+            },
             onFill: () => onFill(item.text),
           ),
         if (items.length == 1)
@@ -897,6 +916,7 @@ class _SuggestionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tag = switch (item.kind) {
       _SuggestionKind.category => SearchStrings.categoryTag,
+      _SuggestionKind.store => SearchStrings.storeTag,
       _SuggestionKind.history => SearchStrings.keywordTag,
       _ => null,
     };
@@ -915,6 +935,7 @@ class _SuggestionRow extends StatelessWidget {
               Icon(switch (item.kind) {
                 _SuggestionKind.history => Icons.history,
                 _SuggestionKind.category => Icons.grid_view_outlined,
+                _SuggestionKind.store => Icons.storefront_outlined,
                 _ => Icons.search,
               }, size: 20),
               const SizedBox(width: 12),

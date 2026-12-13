@@ -14,6 +14,9 @@ abstract final class CatalogStrings {
   static const moreFilters = 'مزيد من الفلاتر';
   static const price = 'السعر';
   static const category = 'الفئة';
+
+  /// MD-54: the live «الفئات» group of the categories filter screen.
+  static const categories = 'الفئات';
   static const brand = 'الماركة';
   static const allBrands = 'كل الماركات';
   static const minPrice = 'الحد الأدنى';
