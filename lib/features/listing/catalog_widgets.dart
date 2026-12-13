@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format/price_format.dart';
 import '../../core/l10n/catalog_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/theme/doory_colors.dart';
@@ -11,6 +12,7 @@ import '../../core/widgets/product_card.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/product_query.dart';
 import 'cached_gallery.dart';
+import 'listing_filter_screen.dart' show PriceFilterEditor;
 import 'listing_state.dart';
 
 class ProductGridSliver extends StatelessWidget {
@@ -166,12 +168,20 @@ const catalogSortRows = <CatalogSortRow>[
   ),
 ];
 
+/// The sorts `GET /products` accepts (`newest`, `price_desc`, `price_asc`):
+/// the categories listing shows only these.
+final backendSortRows = [
+  for (final row in catalogSortRows)
+    if (row.supported) row,
+];
+
 /// The sort sheet. [rows] defaults to the listing's Trendyol rows; a page
 /// with fewer supported sorts (Favorites) passes its own.
 Future<ProductSort?> showSortSheet(
   BuildContext context,
   ProductSort current, {
   List<CatalogSortRow> rows = catalogSortRows,
+  String title = CatalogStrings.sort,
 }) {
   return showModalBottomSheet<ProductSort>(
     context: context,
@@ -198,7 +208,7 @@ Future<ProductSort?> showSortSheet(
                     children: [
                       Expanded(
                         child: Text(
-                          CatalogStrings.sort,
+                          title,
                           style: DooryTypography.section(context).copyWith(
                             fontSize: 16,
                             height: 20 / 16,
@@ -319,30 +329,45 @@ class PriceFilterResult {
 }
 
 /// [minHint] / [maxHint] prefill the field hints (for example the lowest
-/// and highest saved price); null keeps the plain fields.
+/// and highest saved price); null keeps the plain fields. [presets] adds the
+/// categories filter's ready-made ranges (`PriceFilterEditor.presets`) under
+/// the fields; only the Favorites page turns it on (MD-48).
 Future<PriceFilterResult?> showPriceSheet(
   BuildContext context, {
   int? min,
   int? max,
   int? minHint,
   int? maxHint,
+  bool presets = false,
 }) {
   return showModalBottomSheet<PriceFilterResult>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) =>
-        _PriceSheet(min: min, max: max, minHint: minHint, maxHint: maxHint),
+    builder: (context) => _PriceSheet(
+      min: min,
+      max: max,
+      minHint: minHint,
+      maxHint: maxHint,
+      presets: presets,
+    ),
   );
 }
 
 class _PriceSheet extends StatefulWidget {
-  const _PriceSheet({this.min, this.max, this.minHint, this.maxHint});
+  const _PriceSheet({
+    this.min,
+    this.max,
+    this.minHint,
+    this.maxHint,
+    this.presets = false,
+  });
 
   final int? min;
   final int? max;
   final int? minHint;
   final int? maxHint;
+  final bool presets;
 
   @override
   State<_PriceSheet> createState() => _PriceSheetState();
@@ -382,10 +407,58 @@ class _PriceSheetState extends State<_PriceSheet> {
     Navigator.of(context).pop(PriceFilterResult(min: min, max: max));
   }
 
+  /// A preset fills the two fields like the categories filter; «تطبيق» then
+  /// applies it.
+  void _applyPreset(int? min, int? max) {
+    setState(() {
+      _min.text = min?.toString() ?? '';
+      _max.text = max?.toString() ?? '';
+      _error = null;
+    });
+  }
+
+  String _presetLabel(int? min, int? max) {
+    if (min != null && max != null) {
+      return '${formatSyp(min)} – ${formatSyp(max)}';
+    }
+    if (min != null) return '${formatSyp(min)}+';
+    return formatSyp(max ?? 0);
+  }
+
+  /// Same rows as `PriceFilterEditor` on the categories page: 64 dp, bold 14,
+  /// a divider under each, after an 8 dp grey band.
+  List<Widget> _presetRows() {
+    return [
+      const SizedBox(height: 8),
+      const ColoredBox(
+        color: DooryColors.surfaceSubtle,
+        child: SizedBox(height: 8),
+      ),
+      for (final preset in PriceFilterEditor.presets) ...[
+        InkWell(
+          key: ValueKey('price-preset-${preset.$1 ?? ''}-${preset.$2 ?? ''}'),
+          onTap: () => _applyPreset(preset.$1, preset.$2),
+          child: SizedBox(
+            height: 64,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                _presetLabel(preset.$1, preset.$2),
+                style: DooryTypography.labelStrong(context)
+                    .copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+        const Divider(height: 1, thickness: 1, color: DooryColors.border),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
+    final content = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16 + bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -432,9 +505,11 @@ class _PriceSheetState extends State<_PriceSheet> {
                     .pop(const PriceFilterResult(cleared: true)),
             child: const Text(DooryStrings.clear),
           ),
+          if (widget.presets) ..._presetRows(),
         ],
       ),
     );
+    return widget.presets ? SingleChildScrollView(child: content) : content;
   }
 }
 
@@ -595,11 +670,15 @@ class ListingChipBar extends StatelessWidget {
     required this.onPrice,
     required this.onCategory,
     this.extraChips = const [],
+    this.sortLabel = CatalogStrings.sort,
     super.key,
   });
 
   /// Extra chips after «السعر» / «الفئة» (the store page's shortcuts).
   final List<Widget> extraChips;
+
+  /// Label of the sort chip (MD-52: «الترتيب» on the categories listing).
+  final String sortLabel;
 
   final ProductSort sort;
   final ListingFilters filters;
@@ -624,7 +703,7 @@ class ListingChipBar extends StatelessWidget {
                 child: Row(
                   children: [
                     DooryFilterChip(
-                      label: CatalogStrings.sort,
+                      label: sortLabel,
                       icon: Icons.swap_vert,
                       onTap: onSort,
                     ),

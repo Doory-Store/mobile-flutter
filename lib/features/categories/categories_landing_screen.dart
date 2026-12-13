@@ -2,12 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/doory_strings.dart';
-import '../../core/l10n/search_strings.dart';
 import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_tokens.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/ui_kit.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -66,9 +64,6 @@ class _CategoriesLandingScreenState
         title: DoorySearchField(
           readOnly: true,
           onTap: () => pushSearch(context),
-          showCamera: true,
-          onCameraTap: () =>
-              showNotWired(context, feature: SearchStrings.visualSearchFeature),
         ),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
@@ -214,16 +209,11 @@ class CategoryLandingCard extends StatelessWidget {
   const CategoryLandingCard({
     required this.node,
     required this.onTap,
-    this.showNewBadge = false,
     super.key,
   });
 
   final CategoryNode node;
   final VoidCallback onTap;
-
-  /// «جديد» badge. Built but hidden: no flag on `GET /categories`.
-  // BACKEND: MISSING category `is_new` / badge flag.
-  final bool showNewBadge;
 
   static const height = 87.0;
 
@@ -254,7 +244,7 @@ class CategoryLandingCard extends StatelessWidget {
                         bottom: 0,
                         width: half,
                         height: height,
-                        child: _CardPhoto(url: url, showNewBadge: showNewBadge),
+                        child: _CardPhoto(url: url),
                       ),
                     PositionedDirectional(
                       start: 0,
@@ -294,10 +284,9 @@ class CategoryLandingCard extends StatelessWidget {
 }
 
 class _CardPhoto extends StatelessWidget {
-  const _CardPhoto({required this.url, required this.showNewBadge});
+  const _CardPhoto({required this.url});
 
   final String url;
-  final bool showNewBadge;
 
   static const _fadeClear = Color(0x00EEEEEE);
 
@@ -346,36 +335,7 @@ class _CardPhoto extends StatelessWidget {
             ),
           ),
         ),
-        if (showNewBadge)
-          const PositionedDirectional(top: 4, end: 4, child: _NewBadge()),
       ],
-    );
-  }
-}
-
-class _NewBadge extends StatelessWidget {
-  const _NewBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 16,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: DooryColors.danger,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Text(
-        DooryStrings.newBadge,
-        style: TextStyle(
-          fontFamily: 'Cairo',
-          fontSize: 10,
-          height: 1,
-          fontWeight: FontWeight.w700,
-          color: DooryColors.textOnStrong,
-        ),
-      ),
     );
   }
 }

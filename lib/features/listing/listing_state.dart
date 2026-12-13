@@ -3,14 +3,15 @@ import '../../data/models/product_query.dart';
 
 enum ListingFailure { none, unavailable, rejected, notFound }
 
-/// Draft / applied listing filters. [brand] is kept for the UI row but is
-/// not sent: GET /products ignores `brand`.
+/// Draft / applied listing filters. [brandId] is sent as `brand_id`
+/// (`GET /products`); [brandName] is only the summary under the filter row.
 class ListingFilters {
   const ListingFilters({
     this.categoryId,
     this.minPrice,
     this.maxPrice,
-    this.brand,
+    this.brandId,
+    this.brandName,
   });
 
   static const empty = ListingFilters();
@@ -18,7 +19,8 @@ class ListingFilters {
   final int? categoryId;
   final int? minPrice;
   final int? maxPrice;
-  final String? brand;
+  final int? brandId;
+  final String? brandName;
 
   bool get hasPrice => minPrice != null || maxPrice != null;
 
@@ -26,7 +28,7 @@ class ListingFilters {
     var n = 0;
     if (hasPrice) n++;
     if (categoryId != null && categoryId != rootCategoryId) n++;
-    if (brand != null && brand!.isNotEmpty) n++;
+    if (brandId != null) n++;
     return n;
   }
 
@@ -34,7 +36,8 @@ class ListingFilters {
     int? categoryId,
     int? minPrice,
     int? maxPrice,
-    String? brand,
+    int? brandId,
+    String? brandName,
     bool clearCategory = false,
     bool clearPrice = false,
     bool clearBrand = false,
@@ -43,7 +46,8 @@ class ListingFilters {
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
       minPrice: clearPrice ? null : (minPrice ?? this.minPrice),
       maxPrice: clearPrice ? null : (maxPrice ?? this.maxPrice),
-      brand: clearBrand ? null : (brand ?? this.brand),
+      brandId: clearBrand ? null : (brandId ?? this.brandId),
+      brandName: clearBrand ? null : (brandName ?? this.brandName),
     );
   }
 }

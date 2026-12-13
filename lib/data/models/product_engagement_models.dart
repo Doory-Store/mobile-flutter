@@ -90,45 +90,36 @@ class ProductQuestionPage {
   final int total;
 }
 
-/// Whether the signed-in buyer may review a product, and through which
-/// delivered order (the create endpoint is order-based).
-// BACKEND: MISSING a per-product eligibility flag (can_review / the buyer's
-// delivered order holding the product / already reviewed). Until then the
-// product page uses [ReviewEligibility.sample], marked «تجريبي».
-class ReviewEligibility {
-  const ReviewEligibility({
-    required this.eligible,
-    this.alreadyReviewed = false,
-    this.orderPublicId,
-    this.sample = false,
-  });
+/// `POST /abuse-reports` limits (AbuseReportController: `reason` max 120,
+/// `details` nullable max 2000).
+abstract final class ReportLimits {
+  static const reasonMax = 120;
+  static const detailsMax = 2000;
 
-  /// Sample: eligible, with no real order to post through.
-  const ReviewEligibility.sample()
-    : eligible = true,
-      alreadyReviewed = false,
-      orderPublicId = null,
-      sample = true;
-
-  final bool eligible;
-  final bool alreadyReviewed;
-
-  /// The delivered order holding the product (`orders/{public_id}`).
-  final String? orderPublicId;
-  final bool sample;
-
-  bool get canReview => eligible && !alreadyReviewed;
-
-  /// A real POST is possible only with a real order.
-  bool get canSubmit => canReview && orderPublicId != null;
+  /// The whole send gives up after this (MD-44), whatever Dio does.
+  static const timeout = Duration(seconds: 15);
 }
 
-/// `POST /orders/{public_id}/product-reviews` body limits (OrderController
-/// validation: rating 1–5 required, comment nullable string max 1000).
-abstract final class ReviewLimits {
-  static const minRating = 1;
-  static const maxRating = 5;
-  static const commentMax = 1000;
+/// How a report ended (MD-44). Every send ends in exactly one of these.
+sealed class ReportOutcome {
+  const ReportOutcome();
+}
+
+/// 201: the report is queued for moderation.
+class ReportSent extends ReportOutcome {
+  const ReportSent();
+}
+
+/// 401: the token is gone; the buyer has to sign in again.
+class ReportNeedsLogin extends ReportOutcome {
+  const ReportNeedsLogin();
+}
+
+/// Any other failure, with the Arabic [message] to show in the sheet.
+class ReportFailed extends ReportOutcome {
+  const ReportFailed(this.message);
+
+  final String message;
 }
 
 /// `POST /products/{id}/questions` limits (ProductQuestionController: the

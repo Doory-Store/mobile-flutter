@@ -2,6 +2,9 @@
 abstract final class CatalogStrings {
   static const unsupported = 'غير مدعوم';
   static const sort = 'الفرز';
+
+  /// MD-52: the sort chip and sheet title on the categories listing.
+  static const listingSort = 'الترتيب';
   static const filter = 'فلترة';
   static const clear = 'مسح';
   static const clearFilters = 'مسح الفلاتر';
@@ -12,6 +15,7 @@ abstract final class CatalogStrings {
   static const price = 'السعر';
   static const category = 'الفئة';
   static const brand = 'الماركة';
+  static const allBrands = 'كل الماركات';
   static const minPrice = 'الحد الأدنى';
   static const maxPrice = 'الحد الأقصى';
   static const close = 'إغلاق';

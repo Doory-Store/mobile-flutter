@@ -62,7 +62,7 @@ String? resolveStorageUrl(String? path, {required String storageBase}) {
 String storageBaseFor(String apiBaseUrl) {
   final uri = Uri.tryParse(apiBaseUrl);
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-    return 'https://doory.elogyc.com/storage/';
+    return 'https://api.dooryy.elogyc.com/storage/';
   }
   return '${uri.origin}/storage/';
 }

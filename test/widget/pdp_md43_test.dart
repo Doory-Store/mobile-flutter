@@ -1,14 +1,14 @@
 import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/l10n/pdp_strings.dart';
+import 'package:doory_mobile/core/l10n/shop_strings.dart';
+import 'package:doory_mobile/core/widgets/social_proof_ticker.dart';
+import 'package:doory_mobile/features/product/pdp_mock.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/network/api_transport.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/models/commerce_models.dart';
-import 'package:doory_mobile/data/models/product_engagement_models.dart';
-import 'package:doory_mobile/data/repositories/product_engagement_repository.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
-import 'package:doory_mobile/data/repositories/repo_result.dart';
 import 'package:doory_mobile/features/auth/session_controller.dart';
 import 'package:doory_mobile/features/product/product_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,8 +19,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/fake_auth.dart';
 import '../support/fake_transport.dart';
 
-// MD-35: «أضف تقييمك» — only a signed-in buyer who may review the product
-// sees it; the sheet posts through the order-based review endpoint.
+// MD-43: the product page keeps only what the backend supports. Removed:
+// shipping/delivery, Doory commitments, return policy, sample campaign rows,
+// verified tick, sample follower count, sample review button, camera icon.
+// Wired: «الإبلاغ عن هذا المنتج» → POST /abuse-reports.
 
 const _config = AppConfig(
   baseUrl: 'https://example.test/api/v1',
@@ -63,11 +65,11 @@ Map<String, dynamic> _product() => {
   ],
 };
 
-FakeTransport _transport({List<Object>? similar}) {
+FakeTransport _transport({List<Object>? similar, Map<String, dynamic>? extra}) {
   return FakeTransport((path, query) async {
     switch (path) {
       case '/products/7':
-        return _product();
+        return {..._product(), ...?extra};
       case '/products/7/reviews':
         return _page([
           {
@@ -106,8 +108,6 @@ FakeTransport _transport({List<Object>? similar}) {
   });
 }
 
-const _order = '0b9f7c1e-2a3d-4e5f-8a9b-1c2d3e4f5a6b';
-
 class _SignedIn extends SessionController {
   @override
   SessionState build() => SessionState(
@@ -122,21 +122,10 @@ class _Guest extends SessionController {
   SessionState build() => const SessionState(sample: false);
 }
 
-/// The real repository (real submit path) with a chosen eligibility.
-class _Repo extends ProductEngagementRepository {
-  _Repo(super.transport, super.config, super.writes, this.eligibility);
-
-  final ReviewEligibility eligibility;
-
-  @override
-  Future<RepoResult<ReviewEligibility>> reviewEligibility(int id) async =>
-      RepoOk(eligibility);
-}
-
-FakeAuthWrites _writes({ApiException? fail}) =>
+FakeAuthWrites _writes({String status = 'pending', ApiException? fail}) =>
     FakeAuthWrites((method, path, data) async {
       if (fail != null) throw fail;
-      return {'id': 99, 'product_id': 7, 'rating': 4, 'comment': 'جيد'};
+      return {'id': 5, 'status': status, 'question': 'سؤال'};
     });
 
 Future<void> _pump(
@@ -144,10 +133,6 @@ Future<void> _pump(
   required FakeTransport transport,
   required FakeAuthWrites writes,
   required bool signedIn,
-  ReviewEligibility eligibility = const ReviewEligibility(
-    eligible: true,
-    orderPublicId: _order,
-  ),
 }) async {
   SharedPreferences.setMockInitialValues(const {});
   final prefs = await SharedPreferences.getInstance();
@@ -162,9 +147,6 @@ Future<void> _pump(
         authTransportProvider.overrideWithValue(writes),
         appConfigProvider.overrideWithValue(_config),
         sessionProvider.overrideWith(signedIn ? _SignedIn.new : _Guest.new),
-        productEngagementRepositoryProvider.overrideWith(
-          (ref) => _Repo(transport, _config, writes, eligibility),
-        ),
       ],
       child: MaterialApp(
         theme: dooryTheme(),
@@ -179,60 +161,31 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-const _button = ValueKey('pdp-add-review');
-const _submit = ValueKey('pdp-review-submit');
+const _submit = ValueKey('pdp-report-submit');
+const _sent = ValueKey('pdp-report-sent');
 
-Future<void> _openSheet(WidgetTester tester) async {
-  await tester.tap(find.byKey(_button));
+Future<void> _scrollToReport(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.text(ShopStrings.reportListing),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+}
+
+Future<void> _openReport(WidgetTester tester) async {
+  await tester.tap(find.text(ShopStrings.reportListing));
   await tester.pumpAndSettle();
   expect(find.byType(BottomSheet), findsOneWidget);
 }
 
-List<AuthCall> _reviewPosts(FakeAuthWrites writes) => [
+List<AuthCall> _posts(FakeAuthWrites writes) => [
   for (final call in writes.accountCalls)
-    if (call.path.endsWith('/product-reviews')) call,
+    if (call.path == '/abuse-reports') call,
 ];
 
 void main() {
-  group('product page MD-35 add review', () {
-    testWidgets('hidden for a guest', (tester) async {
-      await _pump(
-        tester,
-        transport: _transport(),
-        writes: _writes(),
-        signedIn: false,
-      );
-      expect(find.byKey(_button), findsNothing);
-      expect(find.text(PdpStrings.addReview), findsNothing);
-    });
-
-    testWidgets('hidden when the buyer may not review', (tester) async {
-      await _pump(
-        tester,
-        transport: _transport(),
-        writes: _writes(),
-        signedIn: true,
-        eligibility: const ReviewEligibility(eligible: false),
-      );
-      expect(find.byKey(_button), findsNothing);
-    });
-
-    testWidgets('hidden when the buyer already reviewed', (tester) async {
-      await _pump(
-        tester,
-        transport: _transport(),
-        writes: _writes(),
-        signedIn: true,
-        eligibility: const ReviewEligibility(
-          eligible: true,
-          alreadyReviewed: true,
-          orderPublicId: _order,
-        ),
-      );
-      expect(find.byKey(_button), findsNothing);
-    });
-
-    testWidgets('shown when eligible (no sample marker with a real order)', (
+  group('product page MD-43 removals', () {
+    testWidgets('shipping, commitments and return policy are gone', (
       tester,
     ) async {
       await _pump(
@@ -241,11 +194,89 @@ void main() {
         writes: _writes(),
         signedIn: true,
       );
-      expect(find.byKey(_button), findsOneWidget);
-      expect(find.text(PdpStrings.addReview), findsOneWidget);
+      for (final removed in [
+        'التسليم المتوقع',
+        'الشحن والتسليم',
+        'شركاء التسليم',
+        'التزامات دوري',
+        'إرجاع سهل',
+        'سياسة الإرجاع',
+        'توصيل سريع من متاجر قريبة',
+        'اختر العنوان',
+      ]) {
+        expect(find.text(removed), findsNothing, reason: removed);
+      }
+      // No sample campaign rows (free-delivery threshold) without a live one.
+      expect(find.text(PdpStrings.campaignsTitle), findsNothing);
+      // The camera (visual search) icon is gone from the search pill.
+      expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
+      // No sample «أضف تقييمك» button, even signed in.
+      expect(find.byKey(const ValueKey('pdp-add-review')), findsNothing);
+      expect(find.text('أضف تقييمك'), findsNothing);
+      // No verified tick or follower sample on the seller row.
+      expect(find.byKey(const ValueKey('pdp-seller-verified')), findsNothing);
+      expect(find.byKey(const ValueKey('pdp-seller-followers')), findsNothing);
     });
 
-    testWidgets('a star rating is required before sending', (tester) async {
+    testWidgets('a live campaign shows alone, without an end time', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        transport: _transport(
+          extra: {
+            'campaign_badge': {
+              'title': 'حملة الشتاء',
+              'detail': 'خصم على السلة',
+              'code': 'WINTER',
+            },
+          },
+        ),
+        writes: _writes(),
+        signedIn: true,
+      );
+      expect(find.text(PdpStrings.campaignsTitle), findsOneWidget);
+      expect(find.text('حملة الشتاء'), findsWidgets);
+      expect(find.text('توصيل مجاني للطلبات فوق 150,000 ل.س'), findsNothing);
+      expect(find.textContaining('ينتهي خلال'), findsNothing);
+    });
+
+    testWidgets('the animated ticker and other sellers are kept', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        transport: _transport(),
+        writes: _writes(),
+        signedIn: true,
+      );
+      expect(find.byType(SocialProofTicker), findsOneWidget);
+      // One default placeholder store.
+      expect(PdpMock.otherSellers, hasLength(1));
+      expect(find.text(PdpStrings.otherSellersTitle), findsOneWidget);
+      expect(find.text(PdpMock.otherSellers.single.name), findsOneWidget);
+    });
+  });
+
+  group('product page MD-43 report this product', () {
+    testWidgets('a guest is gated: no sheet, nothing written', (tester) async {
+      final writes = _writes();
+      await _pump(
+        tester,
+        transport: _transport(),
+        writes: writes,
+        signedIn: false,
+      );
+      await _scrollToReport(tester);
+      await tester.tap(find.text(ShopStrings.reportListing));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(_posts(writes), isEmpty);
+    });
+
+    testWidgets('a reason is required; post is method, path and body', (
+      tester,
+    ) async {
       final writes = _writes();
       await _pump(
         tester,
@@ -253,56 +284,75 @@ void main() {
         writes: writes,
         signedIn: true,
       );
-      await _openSheet(tester);
-      await tester.tap(find.byKey(_submit));
-      await tester.pumpAndSettle();
+      await _scrollToReport(tester);
+      await _openReport(tester);
       expect(
-        find.byKey(const ValueKey('pdp-review-rating-required')),
-        findsOneWidget,
+        tester.widget<FilledButton>(find.byKey(_submit)).onPressed,
+        isNull,
       );
-      expect(_reviewPosts(writes), isEmpty);
-    });
 
-    testWidgets('submit posts method, path and body, then refreshes', (
-      tester,
-    ) async {
-      final transport = _transport();
-      final writes = _writes();
-      await _pump(tester, transport: transport, writes: writes, signedIn: true);
-      int reviewLoads() =>
-          transport.calls.where((p) => p == '/products/7/reviews').length;
-      final before = reviewLoads();
-
-      await _openSheet(tester);
-      await tester.tap(find.byKey(const ValueKey('pdp-review-star-4')));
+      await tester.tap(
+        find.byKey(
+          ValueKey('pdp-report-reason-${PdpStrings.reportReasons[2]}'),
+        ),
+      );
       await tester.enterText(
-        find.byKey(const ValueKey('pdp-review-comment')),
-        '  جيد  ',
+        find.byKey(const ValueKey('pdp-report-details')),
+        '  السعر مختلف عن المتجر  ',
       );
+      await tester.pump();
       await tester.tap(find.byKey(_submit));
       await tester.pumpAndSettle();
 
-      final posts = _reviewPosts(writes);
+      final posts = _posts(writes);
       expect(posts, hasLength(1));
       expect(posts.single.method, 'POST');
-      expect(posts.single.path, '/orders/$_order/product-reviews');
+      expect(posts.single.path, '/abuse-reports');
       expect(posts.single.data, {
-        'product_id': 7,
-        'rating': 4,
-        'comment': 'جيد',
+        'subject_type': 'product',
+        'subject_id': 7,
+        'reason': PdpStrings.reportReasons[2],
+        'details': 'السعر مختلف عن المتجر',
       });
       expect(isAuthWritePath('POST', posts.single.path), isTrue);
-      expect(find.byKey(const ValueKey('pdp-review-sent')), findsOneWidget);
-      expect(reviewLoads(), greaterThan(before));
+      expect(find.byKey(_sent), findsOneWidget);
+      expect(find.text(PdpStrings.reportSent), findsOneWidget);
     });
 
-    testWidgets('a backend rejection shows its message', (tester) async {
+    testWidgets('without details only the reason is sent', (tester) async {
+      final writes = _writes();
+      await _pump(
+        tester,
+        transport: _transport(),
+        writes: writes,
+        signedIn: true,
+      );
+      await _scrollToReport(tester);
+      await _openReport(tester);
+      await tester.tap(
+        find.byKey(
+          ValueKey('pdp-report-reason-${PdpStrings.reportReasons.last}'),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(_submit));
+      await tester.pumpAndSettle();
+      expect(_posts(writes).single.data, {
+        'subject_type': 'product',
+        'subject_id': 7,
+        'reason': PdpStrings.reportReasons.last,
+      });
+    });
+
+    testWidgets('a 422 shows the backend message and keeps the sheet', (
+      tester,
+    ) async {
       final writes = _writes(
         fail: const ApiException(
           ApiFailureKind.validation,
           'The given data was invalid.',
           statusCode: 422,
-          fieldErrors: {'comment': 'التعليق طويل جداً'},
+          fieldErrors: {'subject_id': 'الموضوع غير موجود'},
         ),
       );
       await _pump(
@@ -311,37 +361,19 @@ void main() {
         writes: writes,
         signedIn: true,
       );
-      await _openSheet(tester);
-      await tester.tap(find.byKey(const ValueKey('pdp-review-star-5')));
+      await _scrollToReport(tester);
+      await _openReport(tester);
+      await tester.tap(
+        find.byKey(
+          ValueKey('pdp-report-reason-${PdpStrings.reportReasons.first}'),
+        ),
+      );
+      await tester.pump();
       await tester.tap(find.byKey(_submit));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('pdp-review-error')), findsOneWidget);
-      expect(find.text('التعليق طويل جداً'), findsOneWidget);
-      expect(find.byKey(const ValueKey('pdp-review-sent')), findsNothing);
-    });
-
-    testWidgets('sample eligibility: neutral marker, nothing posted', (
-      tester,
-    ) async {
-      final writes = _writes();
-      await _pump(
-        tester,
-        transport: _transport(),
-        writes: writes,
-        signedIn: true,
-        eligibility: const ReviewEligibility.sample(),
-      );
-      expect(find.byKey(_button), findsOneWidget);
-      await _openSheet(tester);
-      await tester.tap(find.byKey(const ValueKey('pdp-review-star-3')));
-      await tester.tap(find.byKey(_submit));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('pdp-review-unsupported')),
-        findsOneWidget,
-      );
-      expect(find.text(PdpStrings.notSupportedYet), findsOneWidget);
-      expect(_reviewPosts(writes), isEmpty);
+      expect(find.byKey(const ValueKey('pdp-report-error')), findsOneWidget);
+      expect(find.text('الموضوع غير موجود'), findsOneWidget);
+      expect(find.byKey(_sent), findsNothing);
     });
   });
 }

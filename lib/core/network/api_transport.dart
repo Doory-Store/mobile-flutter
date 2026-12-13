@@ -52,6 +52,8 @@ const authWriteAllowlist = <String, Set<String>>{
     // Cart + checkout (MD-22).
     '/addresses',
     '/checkouts',
+    // Report a product (MD-43).
+    '/abuse-reports',
   },
   'PATCH': {'/me', '/me/credentials'},
   'DELETE': {},
@@ -76,8 +78,6 @@ final authWritePatterns = <String, List<RegExp>>{
     RegExp('^/checkouts/$_uuid/payment\$'),
     // The buyer's product question (MD-36).
     RegExp(r'^/products/\d+/questions$'),
-    // The buyer's product review (MD-35).
-    RegExp('^/orders/$_uuid/product-reviews\$'),
   ],
   'PATCH': [RegExp('^/carts/$_uuid/lines/\\d+\$'), RegExp(r'^/addresses/\d+$')],
   'DELETE': [

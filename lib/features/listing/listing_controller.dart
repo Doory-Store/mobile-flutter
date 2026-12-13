@@ -15,6 +15,10 @@ class ListingController extends FamilyNotifier<ListingState, String> {
   var _generation = 0;
   late String _slug;
 
+  /// A load-more that failed is not retried on every scroll notification;
+  /// [rearmLoadMore] (the user scrolled away from the end) lifts the block.
+  var _loadMoreBlocked = false;
+
   @override
   ListingState build(String arg) {
     _slug = arg;
@@ -30,8 +34,10 @@ class ListingController extends FamilyNotifier<ListingState, String> {
 
   Future<void> reload() => _fetch(reset: true);
 
+  void rearmLoadMore() => _loadMoreBlocked = false;
+
   Future<void> loadMore() async {
-    if (state.loading || state.loadingMore) return;
+    if (_loadMoreBlocked || state.loading || state.loadingMore) return;
     if (state.page >= state.lastPage) return;
     if (state.failure != ListingFailure.none && state.items.isEmpty) return;
     await _fetch(reset: false);
@@ -94,6 +100,7 @@ class ListingController extends FamilyNotifier<ListingState, String> {
 
   Future<void> _fetch({required bool reset}) async {
     final generation = ++_generation;
+    if (reset) _loadMoreBlocked = false;
     _cancel?.cancel();
     final cancel = CancelToken();
     _cancel = cancel;
@@ -164,7 +171,7 @@ class ListingController extends FamilyNotifier<ListingState, String> {
         .products(
           ProductsQuery(
             categoryId: state.filters.categoryId ?? node?.id,
-            brandId: brandId,
+            brandId: brandId ?? state.filters.brandId,
             sort: sort,
             minPriceSyp: state.filters.minPrice ?? minPrice,
             maxPriceSyp: state.filters.maxPrice ?? maxPrice,
@@ -175,6 +182,15 @@ class ListingController extends FamilyNotifier<ListingState, String> {
           cancelToken: cancel,
         );
     if (generation != _generation) return;
+
+    if (!reset && result is! RepoOk<ProductPage>) {
+      // A failed next page keeps the products already shown (no error screen
+      // replacing the list) and stops asking until the user scrolls away from
+      // the end and back.
+      _loadMoreBlocked = true;
+      state = state.copyWith(loading: false, loadingMore: false);
+      return;
+    }
 
     switch (result) {
       case RepoOk<ProductPage>(:final data):

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/l10n/pdp_strings.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/api_transport.dart';
 import '../models/buyer_dto.dart';
@@ -104,38 +107,6 @@ class ProductEngagementRepository {
     );
   }
 
-  /// Whether the signed-in buyer may review product [id].
-  // BACKEND: MISSING (no can_review / purchased flag on GET /products/{id},
-  // no reviewable endpoint, reviews carry no author id). Sample until then.
-  Future<RepoResult<ReviewEligibility>> reviewEligibility(int id) async =>
-      const RepoOk(ReviewEligibility.sample());
-
-  /// Posts the buyer's review of [productId] through its delivered order.
-  // BACKEND: AVAILABLE POST /orders/{public_id}/product-reviews (auth:sanctum)
-  // body {product_id, rating 1–5, comment ≤1000 nullable}; 422 when the
-  // order is not delivered or does not hold the product.
-  Future<RepoResult<void>> submitReview({
-    required String orderPublicId,
-    required int productId,
-    required int rating,
-    String? comment,
-  }) {
-    final text = comment?.trim();
-    return runRequest<void>(
-      hasBaseUrl: _config.hasBaseUrl,
-      request: () => _write(
-        () => _writes.post(
-          '/orders/$orderPublicId/product-reviews',
-          data: {
-            'product_id': productId,
-            'rating': rating,
-            if (text != null && text.isNotEmpty) 'comment': text,
-          },
-        ),
-      ),
-    );
-  }
-
   /// Posts the signed-in buyer's question about product [id].
   // BACKEND: AVAILABLE POST /products/{id}/questions (auth:sanctum) body
   // {question: required string, max 500}; 201 {id, status: 'pending', question};
@@ -153,6 +124,75 @@ class ProductEngagementRepository {
         return SubmittedQuestion.fromJson(raw);
       },
     );
+  }
+
+  /// Reports product [id] to moderation (the reason is free text on the
+  /// backend, max 120). Always completes, within [ReportLimits.timeout], with
+  /// a [ReportOutcome]; it never throws (MD-44).
+  // BACKEND: AVAILABLE POST /abuse-reports (auth:sanctum, Bearer token, no
+  // CSRF) body {subject_type: "product", subject_id: <numeric product id>,
+  // reason ≤120, details? ≤2000}; 201 {id, status: "pending", subject_type,
+  // subject_id}; 422 when the product does not exist.
+  Future<ReportOutcome> reportProduct(
+    int id, {
+    required String reason,
+    String? details,
+  }) async {
+    if (!_config.hasBaseUrl) {
+      return const ReportFailed(PdpStrings.reportNetwork);
+    }
+    final text = details?.trim();
+    try {
+      await _writes
+          .post(
+            '/abuse-reports',
+            data: {
+              'subject_type': 'product',
+              'subject_id': id,
+              'reason': reason.trim(),
+              if (text != null && text.isNotEmpty) 'details': text,
+            },
+          )
+          .timeout(ReportLimits.timeout);
+      return const ReportSent();
+    } on TimeoutException {
+      return const ReportFailed(PdpStrings.reportTimeout);
+    } on ApiCancelled {
+      return const ReportFailed(PdpStrings.reportNetwork);
+    } on ApiException catch (error) {
+      return reportOutcomeFor(error);
+    } catch (_) {
+      return const ReportFailed(PdpStrings.reportFailed);
+    }
+  }
+
+  /// Maps a failed report onto what the sheet shows.
+  static ReportOutcome reportOutcomeFor(ApiException error) {
+    final server = error.message.trim();
+    switch (error.kind) {
+      case ApiFailureKind.unauthorized:
+        return const ReportNeedsLogin();
+      case ApiFailureKind.validation:
+        if (error.fieldErrors.isNotEmpty) {
+          return ReportFailed(error.fieldErrors.values.first);
+        }
+        return ReportFailed(server.isEmpty ? PdpStrings.reportInvalid : server);
+      case ApiFailureKind.forbidden:
+        return const ReportFailed(PdpStrings.reportForbidden);
+      case ApiFailureKind.notFound:
+        return const ReportFailed(PdpStrings.reportNotFound);
+      case ApiFailureKind.rateLimited:
+        return const ReportFailed(PdpStrings.reportTooMany);
+      case ApiFailureKind.network:
+        return const ReportFailed(PdpStrings.reportNetwork);
+      case ApiFailureKind.server:
+        return const ReportFailed(PdpStrings.reportServer);
+      case ApiFailureKind.unknown:
+        if (error.statusCode == 419) {
+          return const ReportFailed(PdpStrings.reportSessionExpired);
+        }
+        return const ReportFailed(PdpStrings.reportFailed);
+    }
   }
 
   /// A 422 shows its first field message (e.g. `comment`) when there is one.

@@ -3,7 +3,6 @@ import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/l10n/pdp_strings.dart';
 import 'package:doory_mobile/core/l10n/shop_strings.dart';
 import 'package:doory_mobile/core/theme/doory_colors.dart';
-import 'package:doory_mobile/features/product/pdp_mock.dart';
 import 'package:doory_mobile/core/l10n/search_strings.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
@@ -238,12 +237,6 @@ void main() {
           .first;
 
       final markers = <String, Finder>{
-        'seller': find.byKey(const ValueKey('pdp-seller-followers')),
-        'campaigns': find.text(PdpStrings.campaignsTitle),
-        'delivery': find.text(PdpMock.expectedDelivery),
-        'shipping': find.text(PdpStrings.shippingTitle),
-        'commitments': find.text(PdpStrings.commitmentsTitle),
-        'returns': find.text(PdpStrings.freeReturn),
         'priceAlert': find.text(PdpStrings.priceDropAlert),
         'stockAlert': find.text(PdpStrings.backInStockAlert),
         'features': find.text(PdpStrings.featuresTitle),
@@ -273,39 +266,29 @@ void main() {
         if (target == state.position.maxScrollExtent) break;
       }
 
-      expect(seen, [
-        'seller',
-        'campaigns',
-        'delivery',
-        'shipping',
-        'commitments',
-        'returns',
-        'priceAlert',
-        'stockAlert',
-        'features',
-      ]);
+      expect(seen, ['priceAlert', 'stockAlert', 'features']);
       expect(find.text(ShopStrings.priceDropAlert), findsNothing);
+      // MD-43: shipping and delivery, Doory commitments and the return
+      // policy are gone from the page.
+      for (final removed in [
+        'التسليم المتوقع',
+        'الشحن والتسليم',
+        'التزامات دوري',
+        'إرجاع سهل',
+        'سياسة الإرجاع',
+        'توصيل سريع من متاجر قريبة',
+      ]) {
+        expect(find.text(removed), findsNothing, reason: removed);
+      }
     });
 
-    testWidgets('alert rows toggle on the device and mark missing copy grey', (
-      tester,
-    ) async {
+    testWidgets('alert rows toggle on the device', (tester) async {
       await _phone(tester);
       final prefs = await _prefs();
       await tester.pumpWidget(
         _host(prefs, _pdpTransport(), const ProductScreen(ref: '7-zayt')),
       );
       await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(
-        find.text(PdpStrings.expectedDelivery),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      final date = tester.widget<Text>(find.text(PdpMock.expectedDelivery));
-      // MD-33: sample copy on the product page is grey, never red.
-      expect(date.style?.color, DooryColors.textSecondary);
-      expect(date.style?.color, isNot(DooryColors.backendMissing));
 
       await tester.scrollUntilVisible(
         find.text(PdpStrings.priceDropAlert),
@@ -363,54 +346,49 @@ void main() {
       expect(find.text('https://example.test/ar/p/7-zayt'), findsOneWidget);
     });
 
-    testWidgets(
-      'seller: live follower count under «تابع», grey verified tick',
-      (tester) async {
-        await _phone(tester);
-        final prefs = await _prefs();
-        await tester.pumpWidget(
-          _host(
-            prefs,
-            _pdpTransport(
-              store: {
-                'id': 3,
-                'name': 'بقالية أبو سليم',
-                'slug': 'abu-saleem',
-                'followers_count': 1500,
-              },
-            ),
-            const ProductScreen(ref: '7-zayt'),
+    testWidgets('seller: live follower count under «تابع», no verified tick', (
+      tester,
+    ) async {
+      await _phone(tester);
+      final prefs = await _prefs();
+      await tester.pumpWidget(
+        _host(
+          prefs,
+          _pdpTransport(
+            store: {
+              'id': 3,
+              'name': 'بقالية أبو سليم',
+              'slug': 'abu-saleem',
+              'followers_count': 1500,
+            },
           ),
-        );
-        await tester.pumpAndSettle();
-        final followers = find.byKey(const ValueKey('pdp-seller-followers'));
-        await _scrollTo(tester, followers);
+          const ProductScreen(ref: '7-zayt'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final followers = find.byKey(const ValueKey('pdp-seller-followers'));
+      await _scrollTo(tester, followers);
 
-        final text = tester.widget<Text>(followers);
-        expect(text.data, '1.5 ألف متابع');
-        expect(text.style?.color, DooryColors.textSecondary);
-        // Directly under the «تابع» button, sharing its column.
-        final button = find.widgetWithText(OutlinedButton, PdpStrings.follow);
-        expect(
-          tester.getTopLeft(followers).dy,
-          greaterThanOrEqualTo(tester.getBottomLeft(button).dy),
-        );
-        expect(
-          tester.getCenter(followers).dx,
-          moreOrLessEquals(tester.getCenter(button).dx, epsilon: 0.5),
-        );
+      final text = tester.widget<Text>(followers);
+      expect(text.data, '1.5 ألف متابع');
+      expect(text.style?.color, DooryColors.textSecondary);
+      // Directly under the «تابع» button, sharing its column.
+      final button = find.widgetWithText(OutlinedButton, PdpStrings.follow);
+      expect(
+        tester.getTopLeft(followers).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(button).dy),
+      );
+      expect(
+        tester.getCenter(followers).dx,
+        moreOrLessEquals(tester.getCenter(button).dx, epsilon: 0.5),
+      );
 
-        // No verified flag in the API: a grey (neutral) sample tick.
-        final tick = tester.widget<Icon>(
-          find.byKey(const ValueKey('pdp-seller-verified')),
-        );
-        expect(tick.color, DooryColors.textMuted);
-        expect(tick.color, isNot(DooryColors.backendMissing));
-        expect(find.byTooltip(PdpStrings.verifiedSeller), findsOneWidget);
-      },
-    );
+      // No verified flag in the API (MD-43): no tick, not even a sample.
+      expect(find.byKey(const ValueKey('pdp-seller-verified')), findsNothing);
+      expect(find.byTooltip(PdpStrings.verifiedSeller), findsNothing);
+    });
 
-    testWidgets('seller: follower count falls back to a grey sample', (
+    testWidgets('seller: no follower count in the API shows nothing', (
       tester,
     ) async {
       await _phone(tester);
@@ -419,13 +397,8 @@ void main() {
         _host(prefs, _pdpTransport(), const ProductScreen(ref: '7-zayt')),
       );
       await tester.pumpAndSettle();
-      final followers = find.byKey(const ValueKey('pdp-seller-followers'));
-      await _scrollTo(tester, followers);
-      final text = tester.widget<Text>(followers);
-      expect(text.data, PdpStrings.followers(PdpMock.sellerFollowers));
-      expect(text.data, '1.2 ألف متابع');
-      expect(text.style?.color, DooryColors.textMuted);
-      expect(text.style?.color, isNot(DooryColors.backendMissing));
+      expect(find.byKey(const ValueKey('pdp-seller-followers')), findsNothing);
+      expect(find.byKey(const ValueKey('pdp-seller-verified')), findsNothing);
     });
 
     testWidgets('every row chevron is chevron_right (shown «<» in RTL)', (
@@ -456,8 +429,8 @@ void main() {
       expect(pdpRowChevronIcon.matchTextDirection, isTrue);
     });
 
-    testWidgets('description chevron: same glyph rect as free return and '
-        'shipping (long real description)', (tester) async {
+    testWidgets('description chevron: same glyph rect as the view-store row '
+        '(long real description)', (tester) async {
       await _phone(tester);
       final prefs = await _prefs();
       await tester.pumpWidget(
@@ -468,30 +441,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
-      Finder chevronOfRow(String title) => find
-          .descendant(
-            of: find
-                .ancestor(
-                  of: find.text(title),
-                  matching: find.byType(PdpRowLine),
-                )
-                .first,
-            matching: find.byIcon(pdpRowChevronIcon),
-          )
-          .first;
-
-      await _scrollTo(tester, find.text(PdpStrings.shippingTitle));
-      final shipping = _glyphRect(
-        tester,
-        chevronOfRow(PdpStrings.shippingTitle),
-      );
-      await _scrollTo(tester, find.text(PdpStrings.freeReturn));
-      final freeReturn = _glyphRect(
-        tester,
-        chevronOfRow(PdpStrings.freeReturn),
-      );
-      expect(_mirrored(tester, chevronOfRow(PdpStrings.freeReturn)), isTrue);
 
       final title = find.text(PdpStrings.descriptionTitle);
       await _scrollTo(tester, title);
@@ -517,18 +466,27 @@ void main() {
 
       // The glyph is drawn mirrored (RTL): «<».
       expect(_mirrored(tester, arrow), isTrue);
-      // Same global left edge and size as the other rows' rendered glyphs.
-      for (final other in [shipping, freeReturn]) {
-        expect(description.left, moreOrLessEquals(other.left, epsilon: 0.01));
-        expect(description.width, moreOrLessEquals(other.width, epsilon: 0.01));
-      }
-      expect(description.left, moreOrLessEquals(pdpRowSideInset));
-      // MD-34: the description starts open and, like «ميزات المنتج», its
-      // arrow is turned a quarter (down) while open (RTL: -0.25).
+      // MD-34: the description starts open; its arrow is turned a quarter (down).
       final rotation = tester.widget<AnimatedRotation>(
         find.ancestor(of: arrow, matching: find.byType(AnimatedRotation)),
       );
       expect(rotation.turns, -0.25);
+
+      final storeRow = find.widgetWithText(ListTile, PdpStrings.viewStore);
+      await _scrollTo(tester, storeRow);
+      final storeChevron = find
+          .descendant(of: storeRow, matching: find.byIcon(pdpRowChevronIcon))
+          .first;
+      final viewStore = _glyphRect(tester, storeChevron);
+      expect(_mirrored(tester, storeChevron), isTrue);
+
+      // Same global left edge and size as the other rows' rendered glyphs.
+      expect(description.left, moreOrLessEquals(viewStore.left, epsilon: 0.01));
+      expect(
+        description.width,
+        moreOrLessEquals(viewStore.width, epsilon: 0.01),
+      );
+      expect(description.left, moreOrLessEquals(pdpRowSideInset));
     });
 
     testWidgets('features row: same chevron, turns to point down when open', (

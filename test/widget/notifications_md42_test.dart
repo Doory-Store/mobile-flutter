@@ -201,7 +201,10 @@ void main() {
         expect(bar.isScrollable, isFalse);
         expect(bar.indicatorColor, isNotNull);
         // Each tab gets an equal quarter of the width (RTL: «الكل» is the
-        // right-most quarter) and its label stays inside that quarter.
+        // right-most quarter). MD-53: «تنبيهات المنتجات» is no longer kept
+        // inside its quarter (it keeps its full size and a 12dp margin from
+        // the left edge, and may reach into the free space beside
+        // «كوبوناتي»); every label stays on screen and labels do not overlap.
         final cell = width / 4;
         for (var i = 0; i < NotificationTab.values.length; i++) {
           final tab = NotificationTab.values[i];
@@ -212,8 +215,22 @@ void main() {
           );
           expect(center.dx, closeTo(left + cell / 2, 1), reason: tab.label);
           final label = tester.getRect(find.text(tab.label));
-          expect(label.left, greaterThanOrEqualTo(left), reason: tab.label);
-          expect(label.right, lessThanOrEqualTo(right), reason: tab.label);
+          expect(label.left, greaterThanOrEqualTo(0), reason: tab.label);
+          expect(label.right, lessThanOrEqualTo(width), reason: tab.label);
+          if (tab == NotificationTab.productAlerts) {
+            expect(label.left, greaterThanOrEqualTo(12), reason: tab.label);
+          }
+          if (i > 0) {
+            // RTL: tab i is to the left of tab i - 1.
+            final previous = tester.getRect(
+              find.text(NotificationTab.values[i - 1].label),
+            );
+            expect(
+              label.right,
+              lessThanOrEqualTo(previous.left),
+              reason: tab.label,
+            );
+          }
         }
       });
     }

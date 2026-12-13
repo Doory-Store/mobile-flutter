@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -76,35 +78,7 @@ class NotificationsScreen extends ConsumerWidget {
               onPressed: () => context.push('/settings'),
             ),
           ],
-          bottom: TabBar(
-            key: const ValueKey('notification-tabs'),
-            // MD-42: the four tabs share the full width evenly.
-            isScrollable: false,
-            tabAlignment: TabAlignment.fill,
-            labelColor: DooryColors.primaryStrong,
-            unselectedLabelColor: DooryColors.textSecondary,
-            indicatorColor: DooryColors.primaryStrong,
-            indicatorWeight: 3,
-            indicatorSize: TabBarIndicatorSize.label,
-            dividerColor: DooryColors.border,
-            labelPadding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-            labelStyle: DooryTypography.labelStrong(context)
-                .copyWith(fontSize: 13, fontWeight: FontWeight.w700),
-            unselectedLabelStyle: DooryTypography.label(context)
-                .copyWith(fontSize: 13),
-            tabs: [
-              for (final tab in NotificationTab.values)
-                Tab(
-                  key: ValueKey('notification-tab-${tab.name}'),
-                  // Shrinks a label that would not fit (narrow phones,
-                  // large text) instead of overflowing.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(tab.label, maxLines: 1, softWrap: false),
-                  ),
-                ),
-            ],
-          ),
+          bottom: const _NotificationTabBar(),
         ),
         body: async.when(
           loading: () => const ListSkeleton(height: 72),
@@ -390,6 +364,241 @@ class _Dot extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+/// MD-53: the notifications tab bar.
+///
+/// «تنبيهات المنتجات» is the left-most tab (RTL). In an equal quarter it is
+/// scaled down or sits against the left screen edge on narrow phones and with
+/// larger text. Here no label is scaled: every label is laid out at its full
+/// width (it may paint outside its own quarter, into the free space beside
+/// its neighbour), and all four labels move right together by the smallest
+/// amount that keeps «تنبيهات المنتجات» at least [_kEdgeMargin] from the left
+/// edge. The quarters (tap areas) stay equal.
+///
+/// The stock label indicator is centred in its quarter, so it would not
+/// follow a moved label. It is drawn transparent and the underline is painted
+/// under the selected label instead, sliding between labels with the tab
+/// animation.
+class _NotificationTabBar extends StatefulWidget
+    implements PreferredSizeWidget {
+  const _NotificationTabBar();
+
+  @override
+  Size get preferredSize =>
+      const Size.fromHeight(_kTabHeight + _kIndicatorWeight);
+
+  @override
+  State<_NotificationTabBar> createState() => _NotificationTabBarState();
+}
+
+// Same as the defaults of [Tab] and [TabBar.indicatorWeight] before MD-53
+// (indicatorWeight is set to 3 below).
+const double _kTabHeight = 46;
+const double _kIndicatorWeight = 3;
+
+/// Smallest gap kept between «تنبيهات المنتجات» and the left screen edge.
+const double _kEdgeMargin = 12;
+
+/// Gap kept between the right-most label and the right screen edge when the
+/// shift would otherwise push it off.
+const double _kRightMargin = 4;
+
+TextStyle _notificationLabelStyle(BuildContext context) =>
+    DooryTypography.labelStrong(context)
+        .copyWith(fontSize: 13, fontWeight: FontWeight.w700);
+
+TextStyle _notificationUnselectedLabelStyle(BuildContext context) =>
+    DooryTypography.label(context).copyWith(fontSize: 13);
+
+double _textWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// How far (logical px) the four labels move to the right, for a bar of
+/// [barWidth] at animation position [anim].
+double _notificationLabelShift(
+  BuildContext context,
+  TabController controller,
+  double barWidth,
+) {
+  final selected = _notificationLabelStyle(context);
+  final unselected = _notificationUnselectedLabelStyle(context);
+  final anim = controller.animation?.value ?? controller.index.toDouble();
+  // Selection amount of each tab: 1 when fully selected, 0 when one or more
+  // tabs away.
+  double selection(int i) => (1 - (anim - i).abs()).clamp(0.0, 1.0);
+  double width(int i) {
+    final label = NotificationTab.values[i].label;
+    final on = _textWidth(context, label, selected);
+    final off = _textWidth(context, label, unselected);
+    return off + (on - off) * selection(i);
+  }
+
+  final last = NotificationTab.values.length - 1;
+  final quarter = barWidth / NotificationTab.values.length;
+  // Centred in the left-most quarter.
+  final alertsLeft = quarter / 2 - width(last) / 2;
+  var shift = math.max(0.0, _kEdgeMargin - alertsLeft);
+  // Keep «الكل» (right-most) on screen.
+  final allRight = barWidth - quarter / 2 + width(0) / 2;
+  shift = math.min(shift, math.max(0.0, barWidth - _kRightMargin - allRight));
+  return shift;
+}
+
+class _NotificationTabBarState extends State<_NotificationTabBar> {
+  final _overlayKey = GlobalKey();
+  final _labelKeys = {
+    for (final tab in NotificationTab.values) tab: GlobalKey(),
+  };
+  TabController? _controller;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller = DefaultTabController.of(context);
+  }
+
+  Rect? _labelRect(NotificationTab tab, RenderBox overlay) {
+    final box = _labelKeys[tab]!.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    return topLeft & box.size;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller!;
+    return Stack(
+      key: _overlayKey,
+      fit: StackFit.passthrough,
+      children: [
+        TabBar(
+          key: const ValueKey('notification-tabs'),
+          // MD-42: the four tabs share the full width evenly.
+          isScrollable: false,
+          tabAlignment: TabAlignment.fill,
+          labelColor: DooryColors.primaryStrong,
+          unselectedLabelColor: DooryColors.textSecondary,
+          indicatorColor: DooryColors.primaryStrong,
+          // MD-53: painted below, under the (possibly moved) label.
+          indicator: const BoxDecoration(),
+          indicatorWeight: _kIndicatorWeight,
+          indicatorSize: TabBarIndicatorSize.label,
+          dividerColor: DooryColors.border,
+          // MD-53: no label padding, so each quarter keeps its full width
+          // for its label.
+          labelPadding: EdgeInsets.zero,
+          labelStyle: _notificationLabelStyle(context),
+          unselectedLabelStyle: _notificationUnselectedLabelStyle(context),
+          tabs: [
+            for (final tab in NotificationTab.values)
+              Tab(
+                key: ValueKey('notification-tab-${tab.name}'),
+                child: _NotificationTabLabel(tab, labelKey: _labelKeys[tab]!),
+              ),
+          ],
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _NotificationUnderlinePainter(
+                controller: controller,
+                overlayKey: _overlayKey,
+                labelRect: _labelRect,
+                color: DooryColors.primaryStrong,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NotificationUnderlinePainter extends CustomPainter {
+  _NotificationUnderlinePainter({
+    required this.controller,
+    required this.overlayKey,
+    required this.labelRect,
+    required this.color,
+  }) : super(repaint: controller.animation);
+
+  final TabController controller;
+  final GlobalKey overlayKey;
+  final Rect? Function(NotificationTab tab, RenderBox overlay) labelRect;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final overlay = overlayKey.currentContext?.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final tabs = NotificationTab.values;
+    final anim = (controller.animation?.value ?? controller.index.toDouble())
+        .clamp(0.0, (tabs.length - 1).toDouble());
+    final from = anim.floor();
+    final to = anim.ceil();
+    final a = labelRect(tabs[from], overlay);
+    final b = labelRect(tabs[to], overlay);
+    if (a == null || b == null) return;
+    final rect = Rect.lerp(a, b, anim - from)!;
+    canvas.drawRect(
+      Rect.fromLTWH(
+        rect.left,
+        size.height - _kIndicatorWeight,
+        rect.width,
+        _kIndicatorWeight,
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_NotificationUnderlinePainter oldDelegate) =>
+      oldDelegate.controller != controller || oldDelegate.color != color;
+}
+
+/// A notification tab label at its full width, moved right with the others
+/// when «تنبيهات المنتجات» would come closer than [_kEdgeMargin] to the left
+/// screen edge (MD-53).
+class _NotificationTabLabel extends StatelessWidget {
+  const _NotificationTabLabel(this.tab, {required this.labelKey});
+
+  final NotificationTab tab;
+  final GlobalKey labelKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = DefaultTabController.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final barWidth = constraints.maxWidth * NotificationTab.values.length;
+        return AnimatedBuilder(
+          animation: controller.animation ?? controller,
+          builder: (context, child) => Transform.translate(
+            offset: Offset(
+              _notificationLabelShift(context, controller, barWidth),
+              0,
+            ),
+            child: child,
+          ),
+          child: OverflowBox(
+            minWidth: 0,
+            maxWidth: double.infinity,
+            child: Text(tab.label, key: labelKey, maxLines: 1, softWrap: false),
+          ),
+        );
+      },
     );
   }
 }

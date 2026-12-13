@@ -5,11 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../core/l10n/catalog_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/search_strings.dart';
+import '../../core/routing/home_collection.dart';
 import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
-import '../../core/widgets/ui_kit.dart';
 import 'catalog_widgets.dart';
 import 'listing_controller.dart';
 import 'listing_filter_screen.dart';
@@ -40,8 +40,16 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
   }
 
   bool _nearEnd(ScrollNotification notification) {
+    // Only the page's own vertical list: a card's photo swiper (horizontal,
+    // depth 1) is always "near its end" and must not page the listing.
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final notifier = ref.read(listingProvider(widget.slug).notifier);
     if (notification.metrics.extentAfter < 480) {
-      ref.read(listingProvider(widget.slug).notifier).loadMore();
+      notifier.loadMore();
+    } else {
+      notifier.rearmLoadMore();
     }
     return false;
   }
@@ -231,12 +239,7 @@ class _PinnedHeader extends ConsumerWidget {
                     child: DoorySearchField(
                       controller: controller,
                       readOnly: true,
-                      showCamera: true,
                       onTap: () => pushSearch(context),
-                      onCameraTap: () => showNotWired(
-                        context,
-                        feature: SearchStrings.visualSearchFeature,
-                      ),
                     ),
                   ),
                 ),
@@ -245,11 +248,18 @@ class _PinnedHeader extends ConsumerWidget {
           ),
           ListingChipBar(
             sort: state.sort,
+            // MD-52: «الترتيب» instead of «الفرز».
+            sortLabel: CatalogStrings.listingSort,
             filters: state.filters,
             rootCategoryId: state.rootCategoryId,
             children: state.children,
             onSort: () async {
-              final next = await showSortSheet(context, state.sort);
+              final next = await showSortSheet(
+                context,
+                state.sort,
+                rows: backendSortRows,
+                title: CatalogStrings.listingSort,
+              );
               if (next != null && context.mounted) {
                 await ref.read(listingProvider(slug).notifier).setSort(next);
               }
@@ -262,6 +272,11 @@ class _PinnedHeader extends ConsumerWidget {
                 children: state.children,
                 rootCategoryId: state.rootCategoryId,
                 rootCategoryName: title ?? state.categoryName,
+                backendOnly: true,
+                brandFilter: brandIdFromListingKey(slug) == null,
+                // MD-51: slide up from the bottom; Favorites-style price.
+                slideFromBottom: true,
+                favoritesStyle: true,
               );
               await onApply(next);
             },
@@ -269,6 +284,7 @@ class _PinnedHeader extends ConsumerWidget {
               final next = await showPriceFilterSheet(
                 context,
                 initial: state.filters,
+                favoritesStyle: true,
               );
               await onApply(next);
             },

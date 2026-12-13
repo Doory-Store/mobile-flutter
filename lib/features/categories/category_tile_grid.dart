@@ -72,15 +72,22 @@ class CategoryTileGrid extends StatelessWidget {
             _SectionHeader(node: child, onOpen: () => onOpen(child)),
             const SizedBox(height: 8),
             _TileWrap(
+              // MD-52: no «عرض الكل» tile per section; the section header's
+              // side «عرض الكل» opens the child. One tile after all sections
+              // opens the root.
               children: [
                 for (final grand in child.children)
                   CategoryTile(node: grand, onTap: () => onOpen(grand)),
-                ShowAllCategoryTile(onTap: () => onOpen(child)),
               ],
             ),
             const SizedBox(height: 16),
           ],
-          ShowAllCategoryTile(onTap: () => onOpen(selected)),
+          // Same one-tile grid as the sections above: the tile is a Column
+          // with an Expanded label and needs a bounded height, which a bare
+          // ListView child does not give it.
+          _TileWrap(
+            children: [ShowAllCategoryTile(onTap: () => onOpen(selected))],
+          ),
         ],
       );
     }

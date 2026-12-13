@@ -18,14 +18,12 @@ import '../../core/widgets/product_shelf.dart';
 import '../../core/widgets/sample_badge.dart';
 import '../../core/widgets/social_proof_ticker.dart';
 import '../../core/widgets/ui_kit.dart';
-import '../../core/widgets/verified_seller_badge.dart';
 import '../../data/account/account_scope.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/commerce_models.dart';
 import '../../data/models/product_engagement_models.dart';
 import '../auth/account_gate.dart';
-import '../auth/session_controller.dart';
 import '../search/browsing_history.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
@@ -35,7 +33,7 @@ import '../store/store_screen.dart';
 import 'add_to_cart.dart';
 import 'pdp_mock.dart';
 import 'pdp_sheets.dart';
-import 'pdp_shipping_alerts.dart';
+import 'pdp_alerts.dart';
 import 'pdp_widgets.dart';
 
 /// Product detail page, laid out after Trendyol's PDP (40–49 captures):
@@ -76,7 +74,6 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   /// True once the gallery has scrolled out under the top bar: the heart
   /// and share icons then move from the floating gallery buttons into the bar.
   bool _pastGallery = false;
-  String? _city;
 
   /// The page list's scroll offset: the floating gallery buttons follow it
   /// to stay inside the visible part of the photo (MD-38).
@@ -273,10 +270,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
                 scroll: _scroll,
                 galleryKey: _galleryKey,
                 selected: _selected(product),
-                city: _city,
                 onFavorite: () => _toggleFavorite(product, saved),
                 onOption: (value) => setState(() => _optionId = value),
-                onCity: (value) => setState(() => _city = value),
               ),
             ),
           );
@@ -433,8 +428,6 @@ class _SearchPill extends StatelessWidget {
                   style: DooryTypography.label(context).copyWith(color: muted),
                 ),
               ),
-              // BACKEND: MISSING visual (image) search endpoint
-              Icon(Icons.photo_camera_outlined, size: 20, color: muted),
             ],
           ),
         ),
@@ -476,10 +469,8 @@ class _PdpBody extends ConsumerWidget {
     required this.scroll,
     required this.galleryKey,
     required this.selected,
-    required this.city,
     required this.onFavorite,
     required this.onOption,
-    required this.onCity,
   });
 
   final ProductDetailModel product;
@@ -488,10 +479,8 @@ class _PdpBody extends ConsumerWidget {
   final ValueListenable<double> scroll;
   final GlobalKey galleryKey;
   final ProductOptionModel? selected;
-  final String? city;
   final VoidCallback onFavorite;
   final ValueChanged<int> onOption;
-  final ValueChanged<String> onCity;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -514,8 +503,7 @@ class _PdpBody extends ConsumerWidget {
         _TitleBlock(product: product),
         _SellerBlock(product: product),
         _CampaignsBlock(campaign: product.campaign),
-        _DeliveryBlock(city: city, onCity: onCity),
-        const PdpShippingInfoCard(),
+        const PdpPaymentCard(),
         if (product.options.isNotEmpty)
           _OptionsBlock(
             product: product,
@@ -767,12 +755,11 @@ class _SpecialCodeStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // BACKEND: AVAILABLE GET /products/{id} → campaign_badge {title, detail, code}
-    // BACKEND: MISSING campaign end time (no countdown; the title shows instead)
     final live = _pdpCampaign(campaign);
     return Material(
       color: DooryColors.primary,
       child: InkWell(
-        onTap: () => showPdpCampaignSheet(context, live, sample: false),
+        onTap: () => showPdpCampaignSheet(context, live),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 12, 8),
           child: Row(
@@ -979,113 +966,6 @@ Future<void> _openReviews(
   );
 }
 
-class _DeliveryBlock extends ConsumerWidget {
-  const _DeliveryBlock({required this.city, required this.onCity});
-
-  final String? city;
-  final ValueChanged<String> onCity;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // BACKEND: AVAILABLE GET /cities (picker list; sample list until it loads)
-    final citiesResult = ref.watch(deliveryCitiesProvider).asData?.value;
-    final cities = citiesResult is RepoOk<List<CityModel>>
-        ? [for (final item in citiesResult.data) item.name]
-        : null;
-    return PdpBlock(
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.event_available_outlined,
-                color: DooryColors.primary,
-                size: 22,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      city == null
-                          ? PdpStrings.expectedDelivery
-                          : PdpStrings.deliverTo(city!),
-                      style: DooryTypography.labelStrong(context),
-                    ),
-                    // BACKEND: MISSING delivery date estimate per product/city
-                    // (`buyer_delivery_rows` holds planning placeholders only).
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            PdpMock.expectedDelivery,
-                            style: DooryTypography.label(context)
-                                .copyWith(color: DooryColors.textSecondary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const SampleBadge.neutral(),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: DooryColors.primary,
-                  side: const BorderSide(color: DooryColors.primary),
-                  shape: const StadiumBorder(),
-                  minimumSize: const Size(44, 36),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                  ),
-                ),
-                onPressed: () async {
-                  final picked = await showPdpCitySheet(
-                    context,
-                    city,
-                    cities: cities,
-                  );
-                  if (picked != null) onCity(picked);
-                },
-                icon: const Icon(Icons.location_on_outlined, size: 18),
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 110),
-                  child: Text(
-                    city ?? PdpStrings.chooseAddress,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-          Row(
-            children: [
-              const Icon(
-                Icons.local_shipping_outlined,
-                color: DooryColors.success,
-                size: 22,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  PdpStrings.fastDelivery,
-                  style: DooryTypography.label(context),
-                ),
-              ),
-              // BACKEND: MISSING fast-delivery eligibility per product/area
-              const SampleBadge.neutral(),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// A live `campaign_badge` in the shape the campaign rows and sheet use.
 PdpCampaign _pdpCampaign(ProductCampaign campaign) => PdpCampaign(
   title: campaign.title,
@@ -1101,13 +981,12 @@ class _CampaignsBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // BACKEND: AVAILABLE GET /products/{id} → campaign_badge (one campaign)
-    // BACKEND: MISSING more campaigns per product and the free-delivery
-    // threshold: that row stays a sample with the neutral marker.
-    final rows = <(PdpCampaign, bool)>[
-      if (campaign != null) (_pdpCampaign(campaign!), false),
-      (PdpMock.campaigns.last, true),
-    ];
+    // BACKEND: AVAILABLE GET /products/{id} → campaign_badge (one campaign;
+    // hidden when null). More campaigns, a campaign end time and the
+    // free-delivery threshold are MISSING (BACKEND_GAPS.md).
+    final live = campaign;
+    if (live == null) return const SizedBox.shrink();
+    final row = _pdpCampaign(live);
     return PdpBlock(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1130,65 +1009,57 @@ class _CampaignsBlock extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          for (final (campaign, sample) in rows)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 8),
-              child: InkWell(
-                onTap: () =>
-                    showPdpCampaignSheet(context, campaign, sample: sample),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: DooryColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: DooryColors.primary,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Icon(
-                          Icons.local_offer_outlined,
-                          size: 18,
-                          color: DooryColors.textOnStrong,
-                        ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            child: InkWell(
+              onTap: () => showPdpCampaignSheet(context, row),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: DooryColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: DooryColors.primary,
+                        borderRadius: BorderRadius.circular(6),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              campaign.title,
-                              style: DooryTypography.labelStrong(context),
-                            ),
-                            Text(
-                              campaign.endsIn != null
-                                  ? PdpStrings.endsIn(campaign.endsIn!)
-                                  : PdpStrings.appliedAtCheckout,
-                              style: DooryTypography.cardMeta(
-                                context,
-                                color: DooryColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: const Icon(
+                        Icons.local_offer_outlined,
+                        size: 18,
+                        color: DooryColors.textOnStrong,
                       ),
-                      if (sample) ...[
-                        const SizedBox(width: 6),
-                        const SampleBadge.neutral(),
-                      ],
-                      const PdpRowChevron(),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            row.title,
+                            style: DooryTypography.labelStrong(context),
+                          ),
+                          Text(
+                            PdpStrings.appliedAtCheckout,
+                            style: DooryTypography.cardMeta(
+                              context,
+                              color: DooryColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PdpRowChevron(),
+                  ],
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
@@ -1351,14 +1222,6 @@ class _SellerBlock extends ConsumerWidget {
                           style: DooryTypography.labelStrong(context),
                         ),
                       ),
-                      if (product.storeVerified != false) ...[
-                        const SizedBox(width: 4),
-                        // BACKEND: MISSING store verified flag (grey sample tick)
-                        VerifiedSellerBadge(
-                          sample: product.storeVerified == null,
-                          neutral: true,
-                        ),
-                      ],
                       // BACKEND: AVAILABLE GET /products/{id} → store.average_rating (hidden when null)
                       if (product.storeAverageRating != null) ...[
                         const SizedBox(width: 6),
@@ -1423,22 +1286,17 @@ class _SellerBlock extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              if (product.storeFollowersCount == null)
-                const SampleBadge.neutral(),
               // BACKEND: AVAILABLE GET /products/{id} → store.followers_count
-              // (grey sample only when the field is absent).
-              Text(
-                PdpStrings.followers(
-                  product.storeFollowersCount ?? PdpMock.sellerFollowers,
+              // (hidden when the field is absent).
+              if (product.storeFollowersCount != null)
+                Text(
+                  PdpStrings.followers(product.storeFollowersCount!),
+                  key: const ValueKey('pdp-seller-followers'),
+                  style: DooryTypography.cardMeta(
+                    context,
+                    color: DooryColors.textSecondary,
+                  ),
                 ),
-                key: const ValueKey('pdp-seller-followers'),
-                style: DooryTypography.cardMeta(
-                  context,
-                  color: product.storeFollowersCount == null
-                      ? DooryColors.textMuted
-                      : DooryColors.textSecondary,
-                ),
-              ),
             ],
           ),
         ],
@@ -1691,63 +1549,6 @@ class _ReviewsBlock extends ConsumerWidget {
                 ),
               ),
             ),
-          _AddReviewButton(product: product),
-        ],
-      ),
-    );
-  }
-}
-
-/// «أضف تقييمك» (MD-35): only for a signed-in buyer who may review the
-/// product and has not yet; hidden for guests (nothing to gate: a guest
-/// cannot have bought it).
-class _AddReviewButton extends ConsumerWidget {
-  const _AddReviewButton({required this.product});
-
-  final ProductDetailModel product;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(sessionProvider.select((s) => s.signedIn))) {
-      return const SizedBox.shrink();
-    }
-    // BACKEND: MISSING per-product eligibility (sample, «تجريبي»).
-    final result = ref
-        .watch(productReviewEligibilityProvider(product.id))
-        .asData
-        ?.value;
-    if (result is! RepoOk<ReviewEligibility> || !result.data.canReview) {
-      return const SizedBox.shrink();
-    }
-    final eligibility = result.data;
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
-      child: Row(
-        children: [
-          TextButton.icon(
-            key: const ValueKey('pdp-add-review'),
-            // BACKEND: AVAILABLE POST /orders/{public_id}/product-reviews
-            // (auth; after delivery; sent only with a real order)
-            onPressed: () => showPdpAddReviewSheet(
-              context,
-              eligibility: eligibility,
-              submit: (rating, comment) => ref
-                  .read(productEngagementRepositoryProvider)
-                  .submitReview(
-                    orderPublicId: eligibility.orderPublicId!,
-                    productId: product.id,
-                    rating: rating,
-                    comment: comment,
-                  ),
-              onSent: () {
-                ref.invalidate(productReviewPageProvider(product.id));
-                ref.invalidate(productReviewEligibilityProvider(product.id));
-              },
-            ),
-            icon: const Icon(Icons.rate_review_outlined),
-            label: const Text(PdpStrings.addReview),
-          ),
-          if (eligibility.sample) const SampleBadge.neutral(),
         ],
       ),
     );
@@ -1841,13 +1642,36 @@ class _OtherSellersBlock extends StatelessWidget {
   }
 }
 
-class _MoreBlock extends StatelessWidget {
+/// «الإبلاغ عن هذا المنتج»: needs an account (same gate as favourites).
+///
+/// MD-44: the repository and router are read before the sheet opens. This
+/// row sits at the bottom of a lazy list, so it can be disposed while the
+/// sheet is up (the keyboard shrinks the page); a [ref] read at send time
+/// then threw and left the send button spinning.
+void _reportProduct(BuildContext context, WidgetRef ref, int productId) {
+  if (!requireAccount(context, ref)) return;
+  final repository = ref.read(productEngagementRepositoryProvider);
+  final router = GoRouter.maybeOf(context);
+  String? here;
+  try {
+    final uri = GoRouterState.of(context).uri.toString();
+    if (uri.startsWith('/') && !uri.startsWith('/login')) here = uri;
+  } catch (_) {}
+  showPdpReportSheet(
+    context,
+    submit: (reason, details) =>
+        repository.reportProduct(productId, reason: reason, details: details),
+    onNeedsLogin: () => router?.push(gateLoginLocation(here)),
+  );
+}
+
+class _MoreBlock extends ConsumerWidget {
   const _MoreBlock({required this.product});
 
   final ProductDetailModel product;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return PdpBlock(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
       // ListTile inks need a Material between them and PdpBlock's colour.
@@ -1873,9 +1697,9 @@ class _MoreBlock extends StatelessWidget {
               leading: const Icon(Icons.flag_outlined),
               title: const Text(ShopStrings.reportListing),
               trailing: const PdpRowChevron(),
-              // BACKEND: AVAILABLE POST /abuse-reports (auth; not wired)
-              onTap: () =>
-                  showNotWired(context, feature: ShopStrings.reportFeature),
+              // BACKEND: AVAILABLE POST /abuse-reports (auth; subject_type
+              // product, reason, details). A guest goes to login first.
+              onTap: () => _reportProduct(context, ref, product.id),
             ),
           ],
         ),

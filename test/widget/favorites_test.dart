@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:doory_mobile/app/app.dart';
 import 'package:doory_mobile/app/router.dart';
 import 'package:doory_mobile/core/config/app_config.dart';
-import 'package:doory_mobile/core/l10n/card_strings.dart';
 import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/l10n/favorites_strings.dart';
 import 'package:doory_mobile/core/l10n/pdp_strings.dart';
@@ -377,7 +376,7 @@ void main() {
     });
   });
 
-  testWidgets('guest layout: login card, «مقترحات لك» in red, no strip', (
+  testWidgets('guest layout: login card, no «مقترحات لك» (MD-47), no strip', (
     tester,
   ) async {
     await _pump(
@@ -390,14 +389,9 @@ void main() {
     expect(find.byKey(const ValueKey('fav-strip')), findsNothing);
     expect(find.text(FavoritesStrings.guestTitle), findsOneWidget);
     expect(find.text(FavoritesStrings.login), findsOneWidget);
-    expect(find.text(FavoritesStrings.forYou), findsOneWidget);
-    final tag = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(const ValueKey('fav-for-you-unsupported')),
-        matching: find.text(SearchStrings.unsupported),
-      ),
-    );
-    expect(tag.style?.color, DooryColors.backendMissing);
+    // MD-47: the red «مقترحات لك» section is gone from the guest page.
+    expect(find.text(FavoritesStrings.forYou), findsNothing);
+    expect(find.byKey(const ValueKey('fav-for-you')), findsNothing);
     expect(find.text(ShopStrings.addAllToCart), findsNothing);
     expect(find.text('إضافة الكل إلى السلة'), findsNothing);
   });
@@ -772,73 +766,26 @@ void main() {
     expect(find.byKey(const ValueKey('fav-strip')), findsOneWidget);
   });
 
-  testWidgets('«مقترحات لك» closes the favorites tab, in red', (tester) async {
+  testWidgets('MD-47: no «مقترحات لك» at the end of the favorites tab', (
+    tester,
+  ) async {
     await _pump(
       tester,
       await _prefs(_favPrefs([_fav(1)])),
-      transport: _transport(products: [_card(1), _card(31)]),
+      transport: _transport(products: [_card(1), _card(31), _card(32)]),
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('fav-for-you')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text(FavoritesStrings.forYou), findsOneWidget);
-    final tag = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(const ValueKey('fav-for-you-unsupported')),
-        matching: find.text(SearchStrings.unsupported),
-      ),
-    );
-    expect(tag.style?.color, DooryColors.backendMissing);
-    // Saved products are left out of the suggestions.
-    expect(
-      find.textContaining('منتج مقترح 1', findRichText: true),
-      findsNothing,
-    );
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fav-row-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fav-for-you')), findsNothing);
+    expect(find.text(FavoritesStrings.forYou), findsNothing);
+    expect(find.byKey(const ValueKey('fav-for-you-view-all')), findsNothing);
+    expect(find.byType(ProductCard), findsNothing);
     expect(
       find.textContaining('منتج مقترح 31', findRichText: true),
-      findsOneWidget,
+      findsNothing,
     );
   });
-
-  testWidgets(
-    '«مقترحات لك»: Home card + red purchased-by, «عرض الكل» at the end edge',
-    (tester) async {
-      await _pump(
-        tester,
-        await _prefs(_favPrefs([_fav(1)])),
-        transport: _transport(products: [_card(31), _card(32)]),
-      );
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('card-purchased-by')).first,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(ProductCard), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('card-purchased-by')), findsNWidgets(2));
-      final line = tester.widget<Text>(
-        find.text(CardStrings.purchasedBy(20)).first,
-      );
-      expect(line.style?.color, DooryColors.backendMissing);
-      expect(CardStrings.purchasedBy(20), 'اشترى 20 شخصاً هذا المنتج');
-
-      // RTL: the end edge is the left; the link lines up with the grid edge.
-      final link = tester.getRect(
-        find.byKey(const ValueKey('fav-for-you-view-all')),
-      );
-      final leftCard = find
-          .byType(ProductCard)
-          .evaluate()
-          .map((e) {
-            return tester.getRect(find.byWidget(e.widget));
-          })
-          .reduce((a, b) => a.left < b.left ? a : b);
-      expect(link.left, moreOrLessEquals(leftCard.left, epsilon: 0.5));
-      expect(link.left, moreOrLessEquals(ProductCardMetrics.gap, epsilon: 0.5));
-    },
-  );
 
   test('card metrics: purchased-by adds one 14 dp row only when asked', () {
     expect(ProductCardMetrics.textBlockHeight(1), 94);
@@ -873,23 +820,15 @@ void main() {
     expect(title.top, greaterThanOrEqualTo(seller.bottom - 0.5));
     expect(find.text('نستله'), findsOneWidget);
     expect(find.text('قهوة عربية'), findsOneWidget);
-    for (final key in [
-      'fav-row-photo-reviews',
-      'fav-row-net-discount',
-      'fav-row-purchased-by',
-      'fav-row-price',
-      'fav-row-add',
-    ]) {
+    for (final key in ['fav-row-price', 'fav-row-add']) {
       expect(inRow(key), findsOneWidget, reason: key);
     }
-    final purchased = tester.widget<Text>(
-      find.descendant(
-        of: inRow('fav-row-purchased-by'),
-        matching: find.byType(Text),
-      ),
-    );
-    expect(purchased.data, CardStrings.purchasedBy(20));
-    expect(purchased.style?.color, DooryColors.backendMissing);
+    // MD-47: the red samples are gone from the row (MD-48: except the
+    // photo-reviews camera, which is back).
+    for (final key in ['fav-row-net-discount', 'fav-row-purchased-by']) {
+      expect(inRow(key), findsNothing, reason: key);
+    }
+    expect(inRow('fav-row-photo-reviews'), findsOneWidget);
     // Price first, then the struck old price on the same row.
     final price = tester.getRect(inRow('fav-row-price'));
     final struck = tester.getRect(inRow('fav-row-struck'));
@@ -972,51 +911,20 @@ void main() {
     );
   });
 
-  testWidgets('row: purchased-by directly under the name, above the rating', (
+  testWidgets('MD-47 row: rating directly under the name, price under it', (
     tester,
   ) async {
     await _pump(tester, await _prefs(_favPrefs([_fav(1, brand: 'نستله')])));
-    Finder inRow(String key) => find.descendant(
-      of: find.byKey(const ValueKey('fav-row-1')),
-      matching: find.byKey(ValueKey(key)),
-    );
+    final row = find.byKey(const ValueKey('fav-row-1'));
+    Finder inRow(String key) =>
+        find.descendant(of: row, matching: find.byKey(ValueKey(key)));
     final title = tester.getRect(inRow('fav-row-title'));
-    final line = tester.getRect(inRow('fav-row-purchased-by'));
-    final rating = tester.getRect(inRow('fav-row-photo-reviews'));
-    expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
-    expect(line.top - title.bottom, lessThan(4));
-    expect(rating.top, greaterThanOrEqualTo(line.bottom - 0.5));
-  });
-
-  testWidgets('«مقترحات لك»: purchased-by directly under the title', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      await _prefs(_favPrefs([_fav(1)])),
-      transport: _transport(products: [_card(31), _card(32)]),
+    final rating = tester.getRect(
+      find.descendant(of: row, matching: find.text('4.0')),
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('card-purchased-by')).first,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    final title = tester.getRect(
-      find.textContaining('منتج مقترح 31', findRichText: true),
-    );
-    final card = find.ancestor(
-      of: find.textContaining('منتج مقترح 31', findRichText: true),
-      matching: find.byType(ProductCard),
-    );
-    final line = tester.getRect(
-      find.descendant(
-        of: card,
-        matching: find.byKey(const ValueKey('card-purchased-by')),
-      ),
-    );
-    expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
-    expect(line.top - title.bottom, lessThan(4));
+    final price = tester.getRect(inRow('fav-row-price'));
+    expect(rating.top - title.bottom, moreOrLessEquals(4, epsilon: 0.5));
+    expect(price.top - rating.bottom, moreOrLessEquals(4, epsilon: 0.5));
   });
 
   testWidgets('favorite rows stay static even with several photos', (
@@ -1063,58 +971,6 @@ void main() {
       '/favorites/p/2-item',
     );
   });
-
-  testWidgets(
-    '«مقترحات لك» card swipes with a cached gallery, no new requests',
-    (tester) async {
-      final transport = _transport(products: [_card(31), _card(32)]);
-      await _pump(
-        tester,
-        await _prefs({
-          ..._favPrefs([_fav(1)]),
-          BrowsingHistory.storageKey: jsonEncode([
-            {
-              ..._card(31),
-              'photo': 'https://example.test/storage/products/31/a.webp',
-              'photos': [
-                'https://example.test/storage/products/31/a.webp',
-                'https://example.test/storage/products/31/b.webp',
-                'https://example.test/storage/products/31/c.webp',
-              ],
-              'viewed_at': '2026-11-28T09:00:00.000',
-            },
-          ]),
-        }),
-        transport: transport,
-      );
-      Finder cardOf(int id) =>
-          find.byWidgetPredicate((w) => w is ProductCard && w.product.id == id);
-      await tester.scrollUntilVisible(
-        cardOf(31),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      Finder galleryOf(int id) => find.descendant(
-        of: cardOf(id),
-        matching: find.byKey(const ValueKey('card-gallery')),
-      );
-      // 31 has three photos from the browsing history; 32 has none cached.
-      expect(galleryOf(31), findsOneWidget);
-      expect(galleryOf(32), findsNothing);
-      Finder active(int page) => find.descendant(
-        of: cardOf(31),
-        matching: find.byKey(ValueKey('card-gallery-active-$page')),
-      );
-      expect(active(0), findsOneWidget);
-      await tester.drag(galleryOf(31), const Offset(150, 0));
-      await tester.pumpAndSettle();
-      expect(active(1), findsOneWidget);
-      // Nothing was fetched per card.
-      expect(transport.calls, isNot(contains('/products/31')));
-      expect(transport.calls, isNot(contains('/products/32')));
-    },
-  );
 
   test('cachedGalleryProvider: favorites, then a loaded detail only', () async {
     SharedPreferences.setMockInitialValues(

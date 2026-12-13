@@ -8,7 +8,6 @@ import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/core/widgets/sample_badge.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
-import 'package:doory_mobile/features/product/pdp_mock.dart';
 import 'package:doory_mobile/features/product/product_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,10 +144,6 @@ FakeTransport _transport({
                 {'method': 'sham_cash', 'label_ar': 'شام كاش', 'steps_ar': []},
               ],
             };
-      case '/cities':
-        return [
-          {'id': 1, 'name': 'حمص', 'code': 'HMS', 'is_active': true},
-        ];
     }
     throw const ApiException(ApiFailureKind.notFound, 'no');
   });
@@ -180,6 +175,10 @@ Future<void> _pump(WidgetTester tester, FakeTransport transport) async {
   );
   await tester.pumpAndSettle();
 }
+
+/// Sample copy the product page used to show (removed in MD-43).
+const _oldSampleQuestion = 'هل المنتج من إنتاج محلي؟';
+const _oldSamplePayment = 'الدفع نقدًا عند الاستلام';
 
 /// Anything painted in the red `backendMissing` colour.
 Iterable<String> _redThings(WidgetTester tester) {
@@ -259,15 +258,17 @@ void main() {
       expect(find.text('أحمد'), findsOneWidget);
       expect(find.text('شام كاش'), findsOneWidget);
       // None of the old sample questions or payment chips.
-      expect(find.text(PdpMock.questions.first.question), findsNothing);
-      expect(find.text(PdpMock.paymentMessages.first), findsNothing);
+      expect(find.text(_oldSampleQuestion), findsNothing);
+      expect(find.text(_oldSamplePayment), findsNothing);
     });
 
-    testWidgets('missing parts show the neutral marker and nothing red', (
+    testWidgets('what is left of the samples is neutral and nothing is red', (
       tester,
     ) async {
       await _pump(tester, _transport());
 
+      // MD-43: only the animated ticker's favourites line and the other
+      // sellers placeholder still carry a sample marker.
       final badges = tester.widgetList<SampleBadge>(find.byType(SampleBadge));
       expect(badges, isNotEmpty);
       for (final badge in badges) {
@@ -276,11 +277,12 @@ void main() {
       expect(_redThings(tester), isEmpty);
     });
 
-    testWidgets('failed payment guide keeps neutral sample chips', (
+    testWidgets('a failed payment guide hides the chips (no sample chips)', (
       tester,
     ) async {
       await _pump(tester, _transport(paymentFails: true));
-      expect(find.text(PdpMock.paymentMessages.first), findsOneWidget);
+      expect(find.text(_oldSamplePayment), findsNothing);
+      expect(find.text('شام كاش'), findsNothing);
       expect(_redThings(tester), isEmpty);
     });
 
@@ -307,14 +309,14 @@ void main() {
       // Reviews and questions: the empty message, not the old samples.
       expect(find.text(ShopStrings.noReviews), findsOneWidget);
       expect(find.byKey(const ValueKey('pdp-no-questions')), findsOneWidget);
-      expect(find.text(PdpMock.questions.first.question), findsNothing);
+      expect(find.text(_oldSampleQuestion), findsNothing);
       // Attributes, campaign strip, gallery badge, struck price: hidden.
       expect(find.text(PdpStrings.featuresTitle), findsNothing);
       expect(find.text(PdpStrings.specialCode), findsNothing);
       expect(find.byKey(const ValueKey('pdp-gallery-badge')), findsNothing);
       expect(find.byKey(const ValueKey('pdp-old-price')), findsNothing);
       // Payment guide loaded but empty: no chips, no sample chips.
-      expect(find.text(PdpMock.paymentMessages.first), findsNothing);
+      expect(find.text(_oldSamplePayment), findsNothing);
       // Everything still marked is neutral.
       expect(_redThings(tester), isEmpty);
     });

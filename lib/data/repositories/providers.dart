@@ -208,15 +208,6 @@ final productSimilarProvider = FutureProvider.autoDispose
           .similar(id, cancelToken: cancel);
     });
 
-/// The signed-in buyer's review eligibility for a product (MD-35; sample
-/// until the backend exposes it).
-final productReviewEligibilityProvider = FutureProvider.autoDispose
-    .family<RepoResult<ReviewEligibility>, int>((ref, id) {
-      return ref
-          .watch(productEngagementRepositoryProvider)
-          .reviewEligibility(id);
-    });
-
 /// `GET /payment-guide` labels (product page payment chips).
 final paymentMethodLabelsProvider = FutureProvider<RepoResult<List<String>>>((
   ref,
@@ -226,13 +217,4 @@ final paymentMethodLabelsProvider = FutureProvider<RepoResult<List<String>>>((
   return ref
       .watch(productEngagementRepositoryProvider)
       .paymentMethods(cancelToken: cancel);
-});
-
-/// `GET /cities` (product page delivery city picker).
-final deliveryCitiesProvider = FutureProvider<RepoResult<List<CityModel>>>((
-  ref,
-) {
-  final cancel = CancelToken();
-  ref.onDispose(cancel.cancel);
-  return ref.watch(metaRepositoryProvider).cities(cancelToken: cancel);
 });

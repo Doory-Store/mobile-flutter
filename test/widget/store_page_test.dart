@@ -382,7 +382,18 @@ void main() {
     await _pump(tester);
     final bar = tester.widget<TabBar>(find.byKey(const ValueKey('store-tabs')));
     expect(
-      [for (final tab in bar.tabs) (tab as Tab).text],
+      // MD-53: the labels are custom tab children (full-width text).
+      [
+        for (final tab in bar.tabs)
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byWidget(tab),
+                  matching: find.byType(Text),
+                ),
+              )
+              .data,
+      ],
       [StoreStrings.tabHome, StoreStrings.tabProducts, StoreStrings.tabReviews],
     );
     expect(bar.labelColor, const Color(0xFFF27A1A));
