@@ -183,6 +183,8 @@ class SearchState {
     this.minPrice,
     this.maxPrice,
     this.categoryId,
+    this.brandId,
+    this.brandName,
     this.priceRangeError = false,
   });
 
@@ -207,7 +209,21 @@ class SearchState {
   final int? minPrice;
   final int? maxPrice;
   final int? categoryId;
+
+  /// MD-56: `GET /search?brand=<id>`; [brandName] is only the row summary.
+  final int? brandId;
+  final String? brandName;
   final bool priceRangeError;
+
+  /// The filter screen's view of the applied filters (price, one category,
+  /// brand).
+  ListingFilters get filters => ListingFilters(
+    categoryId: categoryId,
+    minPrice: minPrice,
+    maxPrice: maxPrice,
+    brandId: brandId,
+    brandName: brandName,
+  );
 
   bool get isEmptyQuery => query.trim().isEmpty;
 
@@ -236,6 +252,9 @@ class SearchState {
     bool updatePrices = false,
     int? categoryId,
     bool updateCategory = false,
+    int? brandId,
+    String? brandName,
+    bool updateBrand = false,
     bool? priceRangeError,
   }) {
     return SearchState(
@@ -255,6 +274,8 @@ class SearchState {
       minPrice: updatePrices ? minPrice : (minPrice ?? this.minPrice),
       maxPrice: updatePrices ? maxPrice : (maxPrice ?? this.maxPrice),
       categoryId: updateCategory ? categoryId : (categoryId ?? this.categoryId),
+      brandId: updateBrand ? brandId : (brandId ?? this.brandId),
+      brandName: updateBrand ? brandName : (brandName ?? this.brandName),
       priceRangeError: priceRangeError ?? this.priceRangeError,
     );
   }

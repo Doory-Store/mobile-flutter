@@ -217,6 +217,12 @@ class CategoryLandingCard extends StatelessWidget {
 
   static const height = 87.0;
 
+  /// MD-56: the photo takes this share of the card width (was 0.5) and is
+  /// [photoHeight] tall (was the full 87), so the title keeps the rest of the
+  /// row and a long word such as «مستلزمات» is not broken or cut.
+  static const photoFraction = 0.35;
+  static const photoHeight = 76.0;
+
   @override
   Widget build(BuildContext context) {
     final radius = DooryTokens.of(context).radiusCard;
@@ -233,7 +239,8 @@ class CategoryLandingCard extends StatelessWidget {
             onTap: onTap,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final half = constraints.maxWidth / 2;
+                final photoWidth = constraints.maxWidth * photoFraction;
+                final titleWidth = constraints.maxWidth - photoWidth;
                 return Stack(
                   children: [
                     // BACKEND: MISSING cut-out product art. GET /categories
@@ -242,19 +249,21 @@ class CategoryLandingCard extends StatelessWidget {
                       PositionedDirectional(
                         end: 0,
                         bottom: 0,
-                        width: half,
-                        height: height,
+                        width: photoWidth,
+                        height: photoHeight,
                         child: _CardPhoto(url: url),
                       ),
                     PositionedDirectional(
                       start: 0,
                       top: 0,
-                      width: half,
+                      width: titleWidth,
                       child: Padding(
+                        // MD-56: 8 / 6 side padding (was 10 / 8) so a long word
+                        // such as «القرطاسية» fits at 360 dp, text ×1.3.
                         padding: const EdgeInsetsDirectional.fromSTEB(
-                          10,
                           8,
                           8,
+                          6,
                           0,
                         ),
                         child: Text(

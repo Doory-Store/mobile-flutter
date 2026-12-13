@@ -241,3 +241,21 @@ MD-55 (13 Dec 2026): the «الفئات» group of the categories filter screen 
 - **Interim behaviour:** one ticked sub-category is sent as `category=<id>` (works). Two or more ticks cannot be sent in one request, so the request falls back to the entered category and the sub-page shows «اختيار أكثر من فئة غير مدعوم من الخادم بعد، لذلك تُعرض منتجات الفئة كاملة.». Nothing is merged on the device.
 - **Contract needed:** `GET /products?category=15,16` (comma list) or `category[]=15&category[]=16`, each id validated as a positive integer (max e.g. 20), results = products in any of them (plus their descendants unless `include_children=0`); same on `GET /search`. The response meta should stay the normal page meta.
 - **Restore / wire:** make `ProductsQuery` carry a `categoryIds` list and write it in `toQuery`; in `ListingFilterScreen` stop collapsing a multi-pick to `categoryId: null` (see the `onChanged` of `SubCategoryFilterEditor`); drop the note string `CatalogStrings.categoriesMultiNote` and the `// BACKEND: MISSING` comments.
+
+---
+
+# Search results filter — MD-56
+
+MD-56 (13 Dec 2026): the search results page (`SearchScreen`, opened from the top search bar) uses the categories filter screen (`ListingFilterScreen` with `allCategories: true`: «السعر», «الفئات» flat single pick, «الماركة»). Its sort sheet now lists only what `GET /search` accepts.
+
+## J1. Sort rows «الأنسب», «الأكثر مبيعاً», «المفضلة», «الأكثر تقييماً» on `GET /search` — BACKEND: MISSING
+- **Was:** the search sort sheet showed all of `catalogSortRows` (`lib/features/listing/catalog_widgets.dart`) from `_FilterBar` in `lib/features/search/search_screen.dart`, including these four rows.
+- **Now:** `_FilterBar` calls `showSortSheet(context, state.sort, rows: backendSortRows)`, so only «وصل حديثاً» (`newest`), «الأعلى سعراً» (`price_desc`) and «الأقل سعراً» (`price_asc`) remain.
+- **Checked:** live probe on `GET /search?q=…` (13 Dec 2026): `sort=relevance` and `sort=best_selling` → 422; favorites and rating sorts are not in the accepted enum either (backend: `BuyerCatalogListParams` validates `sort` with `Rule::in(['newest', 'price_asc', 'price_desc'])`, and the OpenAPI enums in `app/OpenApi/CatalogPaths.php` list the same 3). `GET /products` has the same 3 (see M1 above).
+- **Contract needed:** extend the `sort` enum on `GET /search` (and `GET /products`, so the categories listing can restore M1) to `newest|price_asc|price_desc|relevance|best_selling|most_favorited|top_rated`, keeping `newest` the default on `/products`:
+  - `relevance`: text-match score for `q` (name > brand > store, exact word before prefix), ties by `newest`; on `/products` (no `q`) fall back to `newest` or a curated rank.
+  - `best_selling`: completed-order units over a stated window (e.g. last 30 days) descending, ties by `newest`; optionally expose `sold_count` on the card.
+  - `most_favorited`: number of buyers who saved the product, descending (`favorites_count` on the card).
+  - `top_rated`: average rating descending, products with fewer than N reviews (e.g. 3) after rated ones, ties by `reviews_count` descending.
+  - Unknown values should stay a 422; page meta unchanged.
+- **Restore / wire:** add the values to `ProductSort` → query mapping, then in `search_screen.dart` `_FilterBar` drop `rows: backendSortRows` (or pass a list with the newly supported rows), and remove the `BACKEND` note in the `_FilterBar` doc comment.

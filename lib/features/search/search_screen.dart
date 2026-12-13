@@ -18,6 +18,7 @@ import '../../data/models/product_query.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../listing/catalog_widgets.dart';
+import '../listing/listing_filter_screen.dart';
 import '../listing/listing_state.dart';
 import 'browsing_history.dart';
 import 'recent_searches.dart';
@@ -1102,7 +1103,14 @@ class _Results extends ConsumerWidget {
   }
 }
 
-/// Horizontal row of filter chips: «الفرز», «فلترة» (price), category facets.
+/// Horizontal row of filter chips: «الفرز», «فلترة» (the slide-up filter
+/// screen, as on the categories listing), «السعر», then category facets.
+///
+/// MD-56. BACKEND: AVAILABLE GET /search: `sort` (newest, price_asc,
+/// price_desc only: any other value is a 422, so the sheet lists just those),
+/// `category` (one integer, `include_children` default true), `brand`,
+/// `min_price_syp`, `max_price_syp`. Also accepted but not offered here:
+/// `store` (integer) and `city_id` (integer, must exist).
 class _FilterBar extends ConsumerWidget {
   const _FilterBar({required this.query, required this.state});
 
@@ -1113,6 +1121,7 @@ class _FilterBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(searchProvider(query).notifier);
     final priced = state.minPrice != null || state.maxPrice != null;
+    final active = state.filters.activeCount();
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: DooryColors.border)),
@@ -1130,25 +1139,48 @@ class _FilterBar extends ConsumerWidget {
             label: SearchStrings.sort,
             active: state.sort != ProductSort.newest,
             onTap: () async {
-              final next = await showSortSheet(context, state.sort);
+              final next = await showSortSheet(
+                context,
+                state.sort,
+                rows: backendSortRows,
+              );
               if (next != null) await notifier.setSort(next);
             },
           ),
           _FilterChip(
             icon: Icons.tune,
-            label: priced ? SearchStrings.priceChip : SearchStrings.filter,
+            label: SearchStrings.filter,
+            active: active > 0,
+            badge: active,
+            onTap: () async {
+              final next = await ListingFilterScreen.open(
+                context,
+                initial: state.filters,
+                sort: state.sort,
+                children: const [],
+                searchQuery: query,
+                // Same groups and look as the categories filter (MD-51/54):
+                // price, «الفئات» (flat, single pick), «الماركة».
+                backendOnly: true,
+                brandFilter: true,
+                favoritesStyle: true,
+                categoriesGroup: true,
+                allCategories: true,
+                slideFromBottom: true,
+              );
+              if (next != null) await notifier.applyFilters(next);
+            },
+          ),
+          _FilterChip(
+            label: SearchStrings.priceChip,
             active: priced,
             onTap: () async {
-              final result = await showPriceSheet(
+              final next = await showPriceFilterSheet(
                 context,
-                min: state.minPrice,
-                max: state.maxPrice,
+                initial: state.filters,
+                favoritesStyle: true,
               );
-              if (result == null) return;
-              await notifier.applyPrice(
-                result.cleared ? null : result.min,
-                result.cleared ? null : result.max,
-              );
+              if (next != null) await notifier.applyFilters(next);
             },
           ),
           for (final facet in state.facets)
@@ -1172,12 +1204,16 @@ class _FilterChip extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.icon,
+    this.badge = 0,
   });
 
   final String label;
   final bool active;
   final VoidCallback onTap;
   final IconData? icon;
+
+  /// Number of applied filters, shown after the label when above zero.
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -1210,6 +1246,16 @@ class _FilterChip extends StatelessWidget {
                   label,
                   style: DooryTypography.label(context).copyWith(color: color),
                 ),
+                if (badge > 0) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    '$badge',
+                    style: DooryTypography.label(context).copyWith(
+                      color: DooryColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

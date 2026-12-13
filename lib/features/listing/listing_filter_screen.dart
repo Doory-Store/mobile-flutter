@@ -45,6 +45,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     this.brandFilter = false,
     this.favoritesStyle = false,
     this.categoriesGroup = false,
+    this.allCategories = false,
     super.key,
   });
 
@@ -81,6 +82,14 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
   // BACKEND: AVAILABLE GET /categories + GET /products?category= (one id).
   final bool categoriesGroup;
 
+  /// MD-56 (search results): with [categoriesGroup], the «الفئات» group lists
+  /// every category of `GET /categories` as one flat radio list (level 1
+  /// first, then level 2, then level 3, no indentation) and picks one as the
+  /// single integer `category` of `GET /search`.
+  // BACKEND: AVAILABLE GET /search?category=<id> (one integer;
+  // `include_children` defaults to true, verified live).
+  final bool allCategories;
+
   static Future<ListingFilters?> open(
     BuildContext context, {
     required ListingFilters initial,
@@ -94,6 +103,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     bool brandFilter = false,
     bool favoritesStyle = false,
     bool categoriesGroup = false,
+    bool allCategories = false,
     bool slideFromBottom = false,
   }) {
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -109,6 +119,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
       brandFilter: brandFilter,
       favoritesStyle: favoritesStyle,
       categoriesGroup: categoriesGroup,
+      allCategories: allCategories,
     );
     // MD-51: Categories opens the filter screen from the bottom up and
     // closes it downward. Other callers keep the platform transition.
@@ -283,7 +294,15 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
         selected: _draft.hasPrice,
         summary: _priceSummary(),
       ),
-      if (widget.categoriesGroup && widget.children.isNotEmpty)
+      if (widget.categoriesGroup && widget.allCategories)
+        _GroupRowData(
+          group: FilterGroup.categories,
+          title: CatalogStrings.categories,
+          supported: true,
+          selected: _draft.categoryId != null,
+          summary: _pickedCategorySummary(),
+        )
+      else if (widget.categoriesGroup && widget.children.isNotEmpty)
         _GroupRowData(
           group: FilterGroup.categories,
           title: CatalogStrings.categories,
@@ -410,6 +429,14 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
         onChanged: (id) => _setDraft(_draft.copyWith(categoryId: id)),
       );
     }
+    if (_group == FilterGroup.categories && widget.allCategories) {
+      return FlatCategoryFilterEditor(
+        selectedId: _draft.categoryId,
+        onChanged: (id) => _setDraft(
+          _draft.copyWith(categoryId: id, clearCategory: id == null),
+        ),
+      );
+    }
     if (_group == FilterGroup.categories) {
       return SubCategoryFilterEditor(
         children: widget.children,
@@ -451,6 +478,19 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     }
     if (min != null) return '${formatSypDigits(min)}+';
     return '– ${formatSypDigits(max!)}';
+  }
+
+  /// The single picked category's name from the live list (null = «الكل»).
+  String? _pickedCategorySummary() {
+    final id = _draft.categoryId;
+    if (id == null) return null;
+    final result = ref.watch(categoriesProvider).valueOrNull;
+    final nodes = switch (result) {
+      RepoOk<List<CategoryNode>>(:final data) => data,
+      RepoUnavailable<List<CategoryNode>>(:final sample) => sample,
+      _ => null,
+    };
+    return nodes == null ? null : findCategoryById(nodes, id)?.name;
   }
 
   /// The ticked sub-categories' names, in list order (null = «الكل»).
@@ -1017,17 +1057,98 @@ class SubCategoryFilterEditor extends StatelessWidget {
   }
 }
 
+/// MD-56: the search page's «الفئات» group. All categories of
+/// `GET /categories` in one flat list ordered by level (every level-1 first,
+/// then level 2, then level 3), no indentation, one radio each; «الكل» clears.
+// BACKEND: AVAILABLE GET /search?category=<one id>.
+class FlatCategoryFilterEditor extends ConsumerWidget {
+  const FlatCategoryFilterEditor({
+    required this.onChanged,
+    this.selectedId,
+    super.key,
+  });
+
+  final int? selectedId;
+
+  /// Null = «الكل».
+  final ValueChanged<int?> onChanged;
+
+  /// Breadth-first: all roots, then all their children, and so on.
+  static List<CategoryNode> byLevel(List<CategoryNode> roots) {
+    final out = <CategoryNode>[];
+    var level = roots;
+    while (level.isNotEmpty) {
+      out.addAll(level);
+      level = [for (final node in level) ...node.children];
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(categoriesProvider);
+    return categories.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => StatusMessage(
+        title: DooryStrings.unavailable,
+        actionLabel: DooryStrings.retry,
+        onAction: () => ref.invalidate(categoriesProvider),
+      ),
+      data: (result) {
+        final nodes = switch (result) {
+          RepoOk<List<CategoryNode>>(:final data) => data,
+          RepoUnavailable<List<CategoryNode>>(:final sample) =>
+            sample ?? const <CategoryNode>[],
+          _ => const <CategoryNode>[],
+        };
+        if (nodes.isEmpty) {
+          return StatusMessage(
+            title: result is RepoRejected<List<CategoryNode>>
+                ? result.message
+                : DooryStrings.unavailable,
+            actionLabel: DooryStrings.retry,
+            onAction: () => ref.invalidate(categoriesProvider),
+          );
+        }
+        return ListView(
+          children: [
+            _CheckRow(
+              key: const ValueKey('filter-category-all'),
+              title: CatalogStrings.categoriesAll,
+              checked: selectedId == null,
+              radio: true,
+              onTap: () => onChanged(null),
+            ),
+            for (final node in byLevel(nodes))
+              _CheckRow(
+                key: ValueKey('filter-category-${node.id}'),
+                title: node.name,
+                checked: selectedId == node.id,
+                radio: true,
+                onTap: () => onChanged(node.id),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _CheckRow extends StatelessWidget {
   const _CheckRow({
     required this.title,
     required this.checked,
     required this.onTap,
+    this.radio = false,
     super.key,
   });
 
   final String title;
   final bool checked;
   final VoidCallback onTap;
+
+  /// A single-choice row (radio icon) instead of a checkbox.
+  final bool radio;
 
   @override
   Widget build(BuildContext context) {
@@ -1045,7 +1166,13 @@ class _CheckRow extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  checked ? Icons.check_box : Icons.check_box_outline_blank,
+                  radio
+                      ? (checked
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off)
+                      : (checked
+                            ? Icons.check_box
+                            : Icons.check_box_outline_blank),
                   color: checked ? DooryColors.primary : DooryColors.border,
                 ),
                 const SizedBox(width: 12),
