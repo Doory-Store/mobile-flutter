@@ -71,13 +71,14 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
   /// (stacked «من» / «إلى» fields, then the preset ranges). Categories only.
   final bool favoritesStyle;
 
-  /// MD-54: shows the «الفئات» group: every category from `GET /categories`
-  /// (the same provider the categories page reads). Picking one applies it
-  /// as the `category` param of `GET /products`. Opt-in: only the category
-  /// routes turn it on; brand, store, search and favorites keep their
-  /// groups. It stands in for the older sub-category «الفئة» row, which it
-  /// includes.
-  // BACKEND: AVAILABLE GET /categories (tree) + GET /products?category=.
+  /// MD-54/55: shows the «الفئات» group: «الكل» plus a checkbox for each
+  /// direct sub-category of the entered category ([children], live from
+  /// `GET /categories`). One tick is sent as `category`; several are not
+  /// supported by the server yet (see [SubCategoryFilterEditor]). Opt-in:
+  /// only the category routes turn it on; brand, store, search and favorites
+  /// keep their groups. It stands in for the older «الفئة» row, and the
+  /// grey 120 dp block under the group rows is left out.
+  // BACKEND: AVAILABLE GET /categories + GET /products?category= (one id).
   final bool categoriesGroup;
 
   static Future<ListingFilters?> open(
@@ -282,17 +283,15 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
         selected: _draft.hasPrice,
         summary: _priceSummary(),
       ),
-      if (widget.categoriesGroup)
+      if (widget.categoriesGroup && widget.children.isNotEmpty)
         _GroupRowData(
           group: FilterGroup.categories,
           title: CatalogStrings.categories,
           supported: true,
-          selected:
-              _draft.categoryId != null &&
-              _draft.categoryId != widget.rootCategoryId,
-          summary: _liveCategorySummary(),
+          selected: _draft.categoryIds.isNotEmpty,
+          summary: _pickedCategoriesSummary(),
         )
-      else if (widget.children.isNotEmpty)
+      else if (!widget.categoriesGroup && widget.children.isNotEmpty)
         _GroupRowData(
           group: FilterGroup.category,
           title: CatalogStrings.category,
@@ -376,10 +375,13 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
           ),
         if (!widget.backendOnly && _more)
           for (final row in extra) _GroupTile(row: row, onTap: () {}),
-        const ColoredBox(
-          color: DooryColors.surfaceSubtle,
-          child: SizedBox(height: 120),
-        ),
+        // MD-55: the categories filter has no grey 120 dp block under the rows
+        // (the other callers keep it).
+        if (!widget.categoriesGroup)
+          const ColoredBox(
+            color: DooryColors.surfaceSubtle,
+            child: SizedBox(height: 120),
+          ),
       ],
     );
   }
@@ -409,9 +411,22 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
       );
     }
     if (_group == FilterGroup.categories) {
-      return LiveCategoryFilterEditor(
-        selectedId: _draft.categoryId ?? widget.rootCategoryId,
-        onChanged: (id) => _setDraft(_draft.copyWith(categoryId: id)),
+      return SubCategoryFilterEditor(
+        children: widget.children,
+        selected: _draft.categoryIds,
+        onChanged: (picks) {
+          // One pick is a real `category=` filter. Several cannot be sent
+          // yet, so the page's own category stays (the editor says so).
+          // BACKEND: MISSING multi-category on GET /products (BACKEND_GAPS.md).
+          final single = picks.length == 1 ? picks.first : null;
+          _setDraft(
+            _draft.copyWith(
+              categoryIds: picks,
+              categoryId: single,
+              clearCategory: single == null,
+            ),
+          );
+        },
       );
     }
     if (_group == FilterGroup.brand) {
@@ -438,17 +453,13 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     return '– ${formatSypDigits(max!)}';
   }
 
-  /// The picked category's name from the live tree (null = the page's own).
-  String? _liveCategorySummary() {
-    final id = _draft.categoryId;
-    if (id == null || id == widget.rootCategoryId) return null;
-    final result = ref.watch(categoriesProvider).valueOrNull;
-    final nodes = switch (result) {
-      RepoOk<List<CategoryNode>>(:final data) => data,
-      RepoUnavailable<List<CategoryNode>>(:final sample) => sample,
-      _ => null,
-    };
-    return nodes == null ? null : findCategoryById(nodes, id)?.name;
+  /// The ticked sub-categories' names, in list order (null = «الكل»).
+  String? _pickedCategoriesSummary() {
+    final names = [
+      for (final child in widget.children)
+        if (_draft.categoryIds.contains(child.id)) child.name,
+    ];
+    return names.isEmpty ? null : names.join('، ');
   }
 
   String? _categorySummary() {
@@ -728,7 +739,8 @@ class _PriceFilterEditorState extends State<PriceFilterEditor> {
       children: [
         if (widget.stacked)
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 0),
+            // MD-55: 16 dp under the top bar (was 4).
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -932,113 +944,123 @@ class CategoryFilterEditor extends StatelessWidget {
   }
 }
 
-/// First node with [id] in a category tree, or null.
-CategoryNode? findCategoryById(List<CategoryNode> nodes, int id) {
-  for (final node in nodes) {
-    if (node.id == id) return node;
-    final inChild = findCategoryById(node.children, id);
-    if (inChild != null) return inChild;
-  }
-  return null;
-}
-
-/// MD-54: the «الفئات» group. Every category of `GET /categories` (roots,
-/// then their children indented), one radio row each; the pick becomes the
-/// `category` param of `GET /products`.
-// BACKEND: AVAILABLE GET /categories + GET /products?category= (+
-// include_children, default true on the server).
-class LiveCategoryFilterEditor extends ConsumerWidget {
-  const LiveCategoryFilterEditor({
+/// MD-55: the «الفئات» group. «الكل» (the category the shopper entered) and
+/// one checkbox per direct sub-category of it, several can be ticked.
+///
+/// BACKEND: AVAILABLE one sub-category → `GET /products?category=<id>`
+/// (`include_children` defaults to true, so its own children come too).
+// BACKEND: MISSING more than one category in one request. Live probe:
+// `category=15,16` returned only category 15's products, `category[]=`
+// matched id 1, `category=15&category=16` only the last, and `categories[]=`
+// `categories=` / `category_ids=` are ignored (whole catalog). Two or more
+// ticks therefore fall back to the page's own category, and the editor says
+// so; nothing is merged on the device. Needs BACKEND_GAPS.md §MD-55.
+class SubCategoryFilterEditor extends StatelessWidget {
+  const SubCategoryFilterEditor({
+    required this.children,
+    required this.selected,
     required this.onChanged,
-    this.selectedId,
     super.key,
   });
 
-  final int? selectedId;
-  final ValueChanged<int> onChanged;
+  final List<CategoryNode> children;
+  final Set<int> selected;
+  final ValueChanged<Set<int>> onChanged;
 
-  static Iterable<(CategoryNode, int)> _flatten(
-    List<CategoryNode> nodes, [
-    int depth = 0,
-  ]) sync* {
-    for (final node in nodes) {
-      yield (node, depth);
-      yield* _flatten(node.children, depth + 1);
-    }
+  void _toggle(int id) {
+    final next = {...selected};
+    if (!next.remove(id)) next.add(id);
+    onChanged(next);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final categories = ref.watch(categoriesProvider);
-    return categories.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, stack) => StatusMessage(
-        title: DooryStrings.unavailable,
-        actionLabel: DooryStrings.retry,
-        onAction: () => ref.invalidate(categoriesProvider),
-      ),
-      data: (result) {
-        final nodes = switch (result) {
-          RepoOk<List<CategoryNode>>(:final data) => data,
-          RepoUnavailable<List<CategoryNode>>(:final sample) =>
-            sample ?? const <CategoryNode>[],
-          _ => const <CategoryNode>[],
-        };
-        if (nodes.isEmpty) {
-          return StatusMessage(
-            title: result is RepoRejected<List<CategoryNode>>
-                ? result.message
-                : DooryStrings.unavailable,
-            actionLabel: DooryStrings.retry,
-            onAction: () => ref.invalidate(categoriesProvider),
-          );
-        }
-        return ListView(
-          children: [
-            for (final (node, depth) in _flatten(nodes))
-              InkWell(
-                key: ValueKey('filter-category-${node.id}'),
-                onTap: () => onChanged(node.id),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      16 + depth * 20.0,
-                      8,
-                      16,
-                      8,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          selectedId == node.id
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: selectedId == node.id
-                              ? DooryColors.primary
-                              : DooryColors.border,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            node.name,
-                            style: DooryTypography.body(context).copyWith(
-                              fontSize: 14,
-                              fontWeight: depth == 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                              color: DooryColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+  Widget build(BuildContext context) {
+    return ListView(
+      children: [
+        _CheckRow(
+          key: const ValueKey('filter-category-all'),
+          title: CatalogStrings.categoriesAll,
+          checked: selected.isEmpty,
+          onTap: () => onChanged(const {}),
+        ),
+        for (final child in children)
+          _CheckRow(
+            key: ValueKey('filter-category-${child.id}'),
+            title: child.name,
+            checked: selected.contains(child.id),
+            onTap: () => _toggle(child.id),
+          ),
+        if (selected.length > 1)
+          Padding(
+            key: const ValueKey('filter-category-multi-note'),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  size: 18,
+                  color: DooryColors.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    CatalogStrings.categoriesMultiNote,
+                    style: DooryTypography.label(context),
                   ),
                 ),
-              ),
-          ],
-        );
-      },
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CheckRow extends StatelessWidget {
+  const _CheckRow({
+    required this.title,
+    required this.checked,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final bool checked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: checked,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  checked ? Icons.check_box : Icons.check_box_outline_blank,
+                  color: checked ? DooryColors.primary : DooryColors.border,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: DooryTypography.body(context)
+                        .copyWith(fontSize: 14, color: DooryColors.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

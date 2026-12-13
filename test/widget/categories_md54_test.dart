@@ -1,20 +1,16 @@
 import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/l10n/catalog_strings.dart';
-import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/l10n/search_strings.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/routing/home_collection.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
 import 'package:doory_mobile/core/widgets/chrome.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
-import 'package:doory_mobile/data/models/product_query.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
 import 'package:doory_mobile/features/categories/categories_landing_screen.dart';
 import 'package:doory_mobile/features/categories/categories_screen.dart';
 import 'package:doory_mobile/features/search/search_screen.dart';
-import 'package:doory_mobile/features/listing/listing_filter_screen.dart';
 import 'package:doory_mobile/features/listing/listing_screen.dart';
-import 'package:doory_mobile/features/listing/listing_state.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,19 +141,11 @@ Future<void> _openFilter(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-void _expectInside(WidgetTester tester, Finder finder, double width) {
-  for (final element in finder.evaluate()) {
-    final rect = tester.getRect(find.byElementPredicate((e) => e == element));
-    expect(rect.left, greaterThanOrEqualTo(-0.5));
-    expect(rect.right, lessThanOrEqualTo(width + 0.5));
-  }
-}
-
 void main() {
   setUpAll(_cairo);
 
   group('«الفئات» filter group', () {
-    testWidgets('category routes: lists live categories, sends category', (
+    testWidgets('category routes: the group lists sub-categories, sends one', (
       tester,
     ) async {
       final rig = _Rig();
@@ -172,38 +160,23 @@ void main() {
 
       await tester.tap(find.text(CatalogStrings.categories));
       await tester.pumpAndSettle();
-      for (final name in ['بقالة', 'حبوب', 'زيوت', 'ألبان', 'أجبان']) {
+      // MD-55: only the entered category's children, plus «الكل».
+      for (final name in ['حبوب', 'زيوت']) {
         expect(find.text(name), findsOneWidget, reason: name);
       }
-      // The page's own category is the default pick.
-      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+      expect(find.text('ألبان'), findsNothing);
 
-      await tester.tap(find.text('أجبان'));
+      await tester.tap(find.text('زيوت'));
       await tester.pumpAndSettle();
       await tester.tap(find.text(CatalogStrings.apply));
       await tester.pumpAndSettle();
       // The pick shows under the row.
-      expect(find.text('أجبان'), findsOneWidget);
+      expect(find.text('زيوت'), findsOneWidget);
       await tester.tap(find.textContaining(CatalogStrings.showResults));
       await tester.pumpAndSettle();
 
-      expect(rig.last['category'], 21);
+      expect(rig.last['category'], 12);
       expect(rig.last['page'], 1);
-    });
-
-    testWidgets('a root of another branch applies its own id', (tester) async {
-      final rig = _Rig();
-      await _pumpListing(tester, rig);
-      await _openFilter(tester);
-      await tester.tap(find.text(CatalogStrings.categories));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ألبان'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(CatalogStrings.apply));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining(CatalogStrings.showResults));
-      await tester.pumpAndSettle();
-      expect(rig.last['category'], 20);
     });
 
     testWidgets('«مسح» goes back to the page category', (tester) async {
@@ -239,95 +212,6 @@ void main() {
         expect(find.text(CatalogStrings.price), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       }
-    });
-
-    for (final width in [411.0, 360.0]) {
-      for (final scale in [1.0, 1.15]) {
-        testWidgets('layout at ${width.toInt()} dp, text x$scale', (
-          tester,
-        ) async {
-          final rig = _Rig();
-          await _pumpListing(
-            tester,
-            rig,
-            slug: 'kitchen',
-            width: width,
-            scale: scale,
-          );
-          await _openFilter(tester);
-          expect(tester.takeException(), isNull);
-          expect(find.text(CatalogStrings.categories), findsOneWidget);
-          _expectInside(tester, find.byType(ListTile), width);
-
-          await tester.tap(find.text(CatalogStrings.categories));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          // Long names wrap instead of overflowing, and rows keep 56 dp.
-          final row = find.byKey(const ValueKey('filter-category-30'));
-          expect(row, findsOneWidget);
-          final rect = tester.getRect(row);
-          expect(rect.height, greaterThanOrEqualTo(56));
-          expect(rect.left, greaterThanOrEqualTo(0));
-          expect(rect.right, lessThanOrEqualTo(width + 0.5));
-          final nested = find.byKey(const ValueKey('filter-category-21'));
-          expect(nested, findsOneWidget);
-          expect(tester.getRect(nested).right, lessThanOrEqualTo(width + 0.5));
-          // Children are indented under their root (start side = right, RTL).
-          final rootIcon = tester.getRect(
-            find.descendant(
-              of: find.byKey(const ValueKey('filter-category-20')),
-              matching: find.byType(Icon),
-            ),
-          );
-          final childIcon = tester.getRect(
-            find.descendant(of: nested, matching: find.byType(Icon)),
-          );
-          expect(rootIcon.right, moreOrLessEquals(width - 16, epsilon: 0.5));
-          expect(childIcon.right, moreOrLessEquals(width - 36, epsilon: 0.5));
-        });
-      }
-    }
-
-    testWidgets('a failed GET /categories shows retry, not a crash', (
-      tester,
-    ) async {
-      _view(tester, 390, 1);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            ...await _overrides(_Rig()),
-            categoriesProvider.overrideWith(
-              (ref) async => throw StateError('down'),
-            ),
-          ],
-          child: MaterialApp(
-            theme: dooryTheme(),
-            locale: const Locale('ar'),
-            home: Directionality(
-              textDirection: TextDirection.rtl,
-              child: Scaffold(
-                body: Builder(
-                  builder: (context) => TextButton(
-                    onPressed: () => ListingFilterScreen.open(
-                      context,
-                      initial: ListingFilters.empty,
-                      sort: ProductSort.newest,
-                      children: const [],
-                      categoriesGroup: true,
-                    ),
-                    child: const Text('open'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(CatalogStrings.categories));
-      await tester.pumpAndSettle();
-      expect(find.text(DooryStrings.retry), findsOneWidget);
     });
   });
 

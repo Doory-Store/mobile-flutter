@@ -8,6 +8,7 @@ enum ListingFailure { none, unavailable, rejected, notFound }
 class ListingFilters {
   const ListingFilters({
     this.categoryId,
+    this.categoryIds = const {},
     this.minPrice,
     this.maxPrice,
     this.brandId,
@@ -16,7 +17,16 @@ class ListingFilters {
 
   static const empty = ListingFilters();
 
+  /// The category id `GET /products` is sent (`category=`). Null = the page's
+  /// own category.
   final int? categoryId;
+
+  /// MD-55: the sub-categories ticked in the «الفئات» group. One tick is sent
+  /// as [categoryId]; two or more cannot be sent yet.
+  // BACKEND: MISSING `GET /products` takes a single integer `category` (a
+  // comma list is read as its first id, `category[]=` as id 1), so a
+  // multi-pick falls back to the page's own category. See BACKEND_GAPS.md.
+  final Set<int> categoryIds;
   final int? minPrice;
   final int? maxPrice;
   final int? brandId;
@@ -27,13 +37,17 @@ class ListingFilters {
   int activeCount({int? rootCategoryId}) {
     var n = 0;
     if (hasPrice) n++;
-    if (categoryId != null && categoryId != rootCategoryId) n++;
+    if (categoryIds.isNotEmpty ||
+        (categoryId != null && categoryId != rootCategoryId)) {
+      n++;
+    }
     if (brandId != null) n++;
     return n;
   }
 
   ListingFilters copyWith({
     int? categoryId,
+    Set<int>? categoryIds,
     int? minPrice,
     int? maxPrice,
     int? brandId,
@@ -44,6 +58,10 @@ class ListingFilters {
   }) {
     return ListingFilters(
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+      // A single-category change (the chip sheet) drops the ticked set.
+      categoryIds:
+          categoryIds ??
+          (clearCategory || categoryId != null ? const {} : this.categoryIds),
       minPrice: clearPrice ? null : (minPrice ?? this.minPrice),
       maxPrice: clearPrice ? null : (maxPrice ?? this.maxPrice),
       brandId: clearBrand ? null : (brandId ?? this.brandId),

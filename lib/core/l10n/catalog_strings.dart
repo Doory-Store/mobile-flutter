@@ -17,6 +17,13 @@ abstract final class CatalogStrings {
 
   /// MD-54: the live «الفئات» group of the categories filter screen.
   static const categories = 'الفئات';
+
+  /// MD-55: «الكل» = the category the shopper entered, with no sub-category.
+  static const categoriesAll = 'الكل';
+
+  /// MD-55: shown while two or more sub-categories are ticked.
+  static const categoriesMultiNote =
+      'اختيار أكثر من فئة غير مدعوم من الخادم بعد، لذلك تُعرض منتجات الفئة كاملة.';
   static const brand = 'الماركة';
   static const allBrands = 'كل الماركات';
   static const minPrice = 'الحد الأدنى';

@@ -228,3 +228,16 @@ See F4 above: back at Muaz's request, still **MISSING** on the server (needs `ph
 - The search bar (`favorites_filter_bar.dart`) and `applyFavoritesFilter` (`favorites_filter.dart`) stay local: `GET /favorites` has no `q` (BACKEND: MISSING).
 - Matching changed: see the MD-48 report. Words match in any order, extra spaces are ignored, Arabic-Indic and Persian digits equal Latin digits, ؤ≈و, ئ≈ي, and a word typed with «ال» also matches without it. Name, brand and store are still the only fields searched.
 - The empty search field folds back into the circle only after focus stays away for 400 ms (it used to fold on any blur).
+
+---
+
+# Categories filter — MD-55
+
+MD-55 (13 Dec 2026): the «الفئات» group of the categories filter screen (`ListingFilterScreen`, `c/:slug` routes) shows «الكل» plus a checkbox for each direct sub-category of the entered category.
+
+## H1. Several categories in one `GET /products` request — BACKEND: MISSING
+- **Where:** `SubCategoryFilterEditor` and `ListingFilters.categoryIds` (`listing_filter_screen.dart`, `listing_state.dart`); the request is built in `ListingController._fetch` / `ProductsQuery.toQuery`.
+- **Checked:** the buyer spec (`/products`, `/search`: `category` is `type: integer`) and the backend (`BuyerCategoryFilter::categoryIdsFromRequest` reads `$request->query('category')` as one positive int; `BuyerSearchParams` validates `category` as `integer`). Live probe with two leaf categories (15 → 27 products, 16 → 50), `include_children=0`: `category=15,16` → 27 (first id only); `category[]=15&category[]=16` → 2 (read as id 1); `category=15&category=16` → 50 (last one wins); `categories[]=…`, `categories=15,16` and `category_ids=15,16` → 524 (ignored, whole catalog).
+- **Interim behaviour:** one ticked sub-category is sent as `category=<id>` (works). Two or more ticks cannot be sent in one request, so the request falls back to the entered category and the sub-page shows «اختيار أكثر من فئة غير مدعوم من الخادم بعد، لذلك تُعرض منتجات الفئة كاملة.». Nothing is merged on the device.
+- **Contract needed:** `GET /products?category=15,16` (comma list) or `category[]=15&category[]=16`, each id validated as a positive integer (max e.g. 20), results = products in any of them (plus their descendants unless `include_children=0`); same on `GET /search`. The response meta should stay the normal page meta.
+- **Restore / wire:** make `ProductsQuery` carry a `categoryIds` list and write it in `toQuery`; in `ListingFilterScreen` stop collapsing a multi-pick to `categoryId: null` (see the `onChanged` of `SubCategoryFilterEditor`); drop the note string `CatalogStrings.categoriesMultiNote` and the `// BACKEND: MISSING` comments.
