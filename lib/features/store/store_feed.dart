@@ -5,6 +5,7 @@ import '../../data/models/product_query.dart';
 import '../../data/repositories/catalog_repository.dart';
 import '../../data/repositories/repo_result.dart';
 import '../../data/repositories/search_repository.dart';
+import '../listing/listing_state.dart';
 
 /// What the store's product list shows: sort, price range and an optional
 /// in-store search text.
@@ -16,6 +17,7 @@ class StoreFeedQuery {
     this.maxPrice,
     this.categoryId,
     this.q,
+    this.features = const [],
   });
 
   final ProductSort sort;
@@ -26,12 +28,16 @@ class StoreFeedQuery {
   final int? categoryId;
   final String? q;
 
+  /// MD-64: feature (spec) picks sent as `filters.features`.
+  final List<FilterFeature> features;
+
   bool get isSearch => q != null && q!.trim().isNotEmpty;
   bool get hasPrice => minPrice != null || maxPrice != null;
   bool get isDefault =>
       sort == ProductSort.newest &&
       !hasPrice &&
       categoryId == null &&
+      features.isEmpty &&
       !isSearch;
 
   StoreFeedQuery copyWith({
@@ -43,6 +49,7 @@ class StoreFeedQuery {
     bool clearCategory = false,
     String? q,
     bool clearSearch = false,
+    List<FilterFeature>? features,
   }) {
     return StoreFeedQuery(
       sort: sort ?? this.sort,
@@ -50,6 +57,7 @@ class StoreFeedQuery {
       maxPrice: clearPrice ? null : (maxPrice ?? this.maxPrice),
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
       q: clearSearch ? null : (q ?? this.q),
+      features: features ?? this.features,
     );
   }
 }
@@ -177,6 +185,9 @@ class StoreProductsFeed extends ChangeNotifier {
       sort: _query.sort,
       minPriceSyp: _query.minPrice,
       maxPriceSyp: _query.maxPrice,
+      features: [
+        for (final feature in _query.features) [feature.label, feature.value],
+      ],
       page: page,
       perPage: _query.isDefault ? _perPage : 24,
       q: _query.q,

@@ -205,11 +205,12 @@ void main() {
       expect(_iconOf(tester, _galleryHeart), glyph);
       final cartBefore = tester.getRect(_cart);
 
-      // Just under the gallery height (487.5 px) nothing moves yet: the old
-      // 360 px snap is gone.
-      await tester.drag(_pdpScrollable(), const Offset(0, -420));
+      // MD-62: the heart moves when its top reaches the bar, at gallery
+      // height − the stacked column (487.5 − 104 = 383.5 px); before that
+      // nothing moves.
+      await tester.drag(_pdpScrollable(), const Offset(0, -300));
       await tester.pumpAndSettle();
-      expect(_pixels(tester), inInclusiveRange(361, 487));
+      expect(_pixels(tester), inInclusiveRange(200, 383));
       expect(_barHeart, findsNothing);
       expect(_opacityOf(tester, _galleryHeart), 1);
 
@@ -264,9 +265,8 @@ void main() {
     expect(find.text(PdpStrings.shareTitle), findsOneWidget);
     expect(find.text('https://example.test/ar/p/7-zayt'), findsOneWidget);
   });
-  testWidgets('MD-38: heart and share stay on the photo until it has gone', (
-    tester,
-  ) async {
+  testWidgets('MD-38 / MD-62: stacked on the photo; the heart moves into '
+      'the bar first, then the share', (tester) async {
     await _phone(tester);
     await tester.pumpWidget(await _host());
     await tester.pumpAndSettle();
@@ -279,8 +279,6 @@ void main() {
     expect(galleryHeight, closeTo(487.5, 0.5));
     expect(galleryTop, closeTo(barBottom, 0.5));
 
-    // Near the end (90% leaves 49 px of photo) the buttons sit side by side
-    // on the remaining strip, so both are still fully on screen.
     void expectOnPhoto(String label, {bool full = true}) {
       final galleryBottom = tester.getRect(find.byType(PdpGallery)).bottom;
       for (final button in [_galleryHeart, _galleryShare]) {
@@ -300,46 +298,76 @@ void main() {
       expect(_barShare, findsNothing, reason: label);
     }
 
-    for (final fraction in [0.5, 0.9]) {
-      position.jumpTo(galleryHeight * fraction);
-      await tester.pumpAndSettle();
-      expectOnPhoto('${(fraction * 100).round()}% scrolled');
+    // Stacked (share under the heart, same column), never side by side.
+    void expectStacked(String label) {
       final heart = tester.getRect(_galleryHeart);
       final share = tester.getRect(_galleryShare);
-      if (fraction < 0.75) {
-        expect(share.top, greaterThan(heart.bottom)); // stacked
-      } else {
-        expect(share.center.dy, closeTo(heart.center.dy, 0.5)); // side by side
-      }
+      expect(share.top, greaterThan(heart.bottom), reason: label);
+      expect(share.center.dx, closeTo(heart.center.dx, 0.5), reason: label);
     }
 
-    // A sliver of photo is left: nothing has moved into the bar yet.
-    position.jumpTo(galleryHeight - 4);
-    await tester.pumpAndSettle();
-    expect(_barHeart, findsNothing);
-    expect(_barShare, findsNothing);
-    expect(_opacityOf(tester, _galleryHeart), 1);
-    // Pinned at the photo's bottom, never below the gallery.
+    // The stacked column: two 48 px buttons and the 8 px gap.
+    const column = 48.0 * 2 + 8;
+    final heartAt = galleryHeight - column;
+    final shareAt = heartAt + 48 + 8;
+
+    // Half way, and just before the heart reaches the bar: both on the
+    // photo, stacked.
+    for (final offset in [galleryHeight * 0.5, heartAt - 4]) {
+      position.jumpTo(offset);
+      await tester.pumpAndSettle();
+      expectOnPhoto('at $offset');
+      expectStacked('at $offset');
+    }
+    // Riding on the photo's bottom edge, never below the gallery.
     expect(
       tester.getRect(_galleryShare).bottom,
-      lessThanOrEqualTo(tester.getRect(find.byType(PdpGallery)).bottom),
+      closeTo(tester.getRect(find.byType(PdpGallery)).bottom, 0.5),
     );
 
-    // Bottom edge exactly under the bar: the photo has fully gone.
-    position.jumpTo(galleryHeight);
+    // The heart's top reaches the bar: only the heart moves into the bar;
+    // the share stays on the photo, still under where the heart was.
+    position.jumpTo(heartAt);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(_barHeart, findsOneWidget);
+    expect(_barShare, findsNothing);
+    expect(_opacityOf(tester, _galleryHeart), 0);
+    expect(_ignored(tester, _galleryHeart), isTrue);
+    expect(_opacityOf(tester, _galleryShare), 1);
+    expect(_ignored(tester, _galleryShare), isFalse);
+    expect(tester.getRect(_galleryShare).top, greaterThanOrEqualTo(barBottom));
+    expectStacked('heart handed off');
+
+    // Then the share's top reaches the bar: it follows.
+    position.jumpTo(shareAt - 1);
+    await tester.pumpAndSettle();
+    expect(_barShare, findsNothing);
+    position.jumpTo(shareAt);
     await tester.pump();
     await tester.pumpAndSettle();
     expect(_barHeart, findsOneWidget);
     expect(_barShare, findsOneWidget);
-    if (_galleryHeart.evaluate().isNotEmpty) {
-      expect(_opacityOf(tester, _galleryHeart), 0);
-      expect(_ignored(tester, _galleryHeart), isTrue);
+    if (_galleryShare.evaluate().isNotEmpty) {
+      expect(_opacityOf(tester, _galleryShare), 0);
+      expect(_ignored(tester, _galleryShare), isTrue);
     }
 
-    // Back to 90%: they return to the photo.
-    position.jumpTo(galleryHeight * 0.9);
+    // Photo fully gone: both stay in the bar.
+    position.jumpTo(galleryHeight);
     await tester.pumpAndSettle();
-    expectOnPhoto('back at 90%');
+    expect(_barHeart, findsOneWidget);
+    expect(_barShare, findsOneWidget);
+
+    // Back up: share returns first, then the heart.
+    position.jumpTo(shareAt - 1);
+    await tester.pumpAndSettle();
+    expect(_barHeart, findsOneWidget);
+    expect(_barShare, findsNothing);
+    position.jumpTo(galleryHeight * 0.5);
+    await tester.pumpAndSettle();
+    expectOnPhoto('back at 50%');
+    expectStacked('back at 50%');
   });
 
   testWidgets('MD-40: buy bar at 360 dp — 28 px price, struck price and '

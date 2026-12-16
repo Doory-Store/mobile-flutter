@@ -3,16 +3,47 @@ import '../../data/models/product_query.dart';
 
 enum ListingFailure { none, unavailable, rejected, notFound }
 
-/// Draft / applied listing filters. [brandId] is sent as `brand_id`
-/// (`GET /products`); [brandName] is only the summary under the filter row.
+/// One picked brand of the «الماركة» filter (MD-64): [slug] is sent in
+/// `filters.brands`; [name] is only the summary under the filter row.
+class FilterBrand {
+  const FilterBrand({required this.slug, required this.name});
+
+  final String slug;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is FilterBrand && other.slug == slug;
+
+  @override
+  int get hashCode => slug.hashCode;
+}
+
+/// One picked feature (spec) value of a server `filter_options` group
+/// (MD-64): sent as the pair `[label, value]` in `filters.features`.
+class FilterFeature {
+  const FilterFeature(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FilterFeature && other.label == label && other.value == value;
+
+  @override
+  int get hashCode => Object.hash(label, value);
+}
+
+/// Draft / applied listing filters. MD-64: [brands] (multi-select, up to
+/// 20) and [features] (multi-select, up to 24 pairs) are sent together as
+/// `filters={"brands":[slug,...],"features":[[label,value],...]}`.
 class ListingFilters {
   const ListingFilters({
     this.categoryId,
-    this.categoryIds = const {},
     this.minPrice,
     this.maxPrice,
-    this.brandId,
-    this.brandName,
+    this.brands = const [],
+    this.features = const [],
   });
 
   static const empty = ListingFilters();
@@ -20,52 +51,61 @@ class ListingFilters {
   /// The category id `GET /products` is sent (`category=`). Null = the page's
   /// own category.
   final int? categoryId;
-
-  /// MD-55: the sub-categories ticked in the «الفئات» group. One tick is sent
-  /// as [categoryId]; two or more cannot be sent yet.
-  // BACKEND: MISSING `GET /products` takes a single integer `category` (a
-  // comma list is read as its first id, `category[]=` as id 1), so a
-  // multi-pick falls back to the page's own category. See BACKEND_GAPS.md.
-  final Set<int> categoryIds;
   final int? minPrice;
   final int? maxPrice;
-  final int? brandId;
-  final String? brandName;
+  final List<FilterBrand> brands;
+  final List<FilterFeature> features;
 
   bool get hasPrice => minPrice != null || maxPrice != null;
+
+  /// The ticked values of one feature label.
+  List<String> featureValues(String label) => [
+    for (final feature in features)
+      if (feature.label == label) feature.value,
+  ];
+
+  /// The pairs for `filters.features`.
+  List<List<String>> get featurePairs => [
+    for (final feature in features) [feature.label, feature.value],
+  ];
+
+  bool get hasBrands => brands.isNotEmpty;
+
+  /// The slugs for `filters.brands`.
+  List<String> get brandSlugs => [for (final brand in brands) brand.slug];
+
+  /// «الشام، نور» under the «الماركة» row (null with no brand).
+  String? get brandSummary =>
+      brands.isEmpty ? null : brands.map((brand) => brand.name).join('، ');
 
   int activeCount({int? rootCategoryId}) {
     var n = 0;
     if (hasPrice) n++;
-    if (categoryIds.isNotEmpty ||
-        (categoryId != null && categoryId != rootCategoryId)) {
-      n++;
-    }
-    if (brandId != null) n++;
+    if (categoryId != null && categoryId != rootCategoryId) n++;
+    // The brand group counts once, however many brands are ticked.
+    if (brands.isNotEmpty) n++;
+    // Each feature label with a ticked value counts once.
+    n += {for (final feature in features) feature.label}.length;
     return n;
   }
 
   ListingFilters copyWith({
     int? categoryId,
-    Set<int>? categoryIds,
     int? minPrice,
     int? maxPrice,
-    int? brandId,
-    String? brandName,
+    List<FilterBrand>? brands,
+    List<FilterFeature>? features,
     bool clearCategory = false,
     bool clearPrice = false,
     bool clearBrand = false,
+    bool clearFeatures = false,
   }) {
     return ListingFilters(
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
-      // A single-category change (the chip sheet) drops the ticked set.
-      categoryIds:
-          categoryIds ??
-          (clearCategory || categoryId != null ? const {} : this.categoryIds),
       minPrice: clearPrice ? null : (minPrice ?? this.minPrice),
       maxPrice: clearPrice ? null : (maxPrice ?? this.maxPrice),
-      brandId: clearBrand ? null : (brandId ?? this.brandId),
-      brandName: clearBrand ? null : (brandName ?? this.brandName),
+      brands: clearBrand ? const [] : (brands ?? this.brands),
+      features: clearFeatures ? const [] : (features ?? this.features),
     );
   }
 }
@@ -90,6 +130,7 @@ class ListingState {
     this.filters = ListingFilters.empty,
     this.rootCategoryId,
     this.priceRangeError = false,
+    this.filterOptions = const [],
   });
 
   factory ListingState.initial(String slug) => ListingState(slug: slug);
@@ -112,6 +153,10 @@ class ListingState {
   final ListingFilters filters;
   final int? rootCategoryId;
   final bool priceRangeError;
+
+  /// MD-64: the server's `filter_options` for this listing (feature groups
+  /// before feature selection), from the first page.
+  final List<FilterOptionGroup> filterOptions;
 
   int get activeFilterCount =>
       filters.activeCount(rootCategoryId: rootCategoryId);
@@ -141,6 +186,7 @@ class ListingState {
     ListingFilters? filters,
     int? rootCategoryId,
     bool? priceRangeError,
+    List<FilterOptionGroup>? filterOptions,
   }) {
     return ListingState(
       slug: slug,
@@ -161,6 +207,7 @@ class ListingState {
       filters: filters ?? this.filters,
       rootCategoryId: rootCategoryId ?? this.rootCategoryId,
       priceRangeError: priceRangeError ?? this.priceRangeError,
+      filterOptions: filterOptions ?? this.filterOptions,
     );
   }
 }
@@ -183,8 +230,9 @@ class SearchState {
     this.minPrice,
     this.maxPrice,
     this.categoryId,
-    this.brandId,
-    this.brandName,
+    this.brands = const [],
+    this.features = const [],
+    this.filterOptions = const [],
     this.priceRangeError = false,
   });
 
@@ -210,9 +258,12 @@ class SearchState {
   final int? maxPrice;
   final int? categoryId;
 
-  /// MD-56: `GET /search?brand=<id>`; [brandName] is only the row summary.
-  final int? brandId;
-  final String? brandName;
+  /// MD-64: `GET /search?filters={"brands":[...]}` (was one `brand` id).
+  final List<FilterBrand> brands;
+
+  /// MD-64: `filters.features` pairs and the server's `filter_options`.
+  final List<FilterFeature> features;
+  final List<FilterOptionGroup> filterOptions;
   final bool priceRangeError;
 
   /// The filter screen's view of the applied filters (price, one category,
@@ -221,8 +272,8 @@ class SearchState {
     categoryId: categoryId,
     minPrice: minPrice,
     maxPrice: maxPrice,
-    brandId: brandId,
-    brandName: brandName,
+    brands: brands,
+    features: features,
   );
 
   bool get isEmptyQuery => query.trim().isEmpty;
@@ -252,9 +303,10 @@ class SearchState {
     bool updatePrices = false,
     int? categoryId,
     bool updateCategory = false,
-    int? brandId,
-    String? brandName,
+    List<FilterBrand>? brands,
     bool updateBrand = false,
+    List<FilterFeature>? features,
+    List<FilterOptionGroup>? filterOptions,
     bool? priceRangeError,
   }) {
     return SearchState(
@@ -274,8 +326,9 @@ class SearchState {
       minPrice: updatePrices ? minPrice : (minPrice ?? this.minPrice),
       maxPrice: updatePrices ? maxPrice : (maxPrice ?? this.maxPrice),
       categoryId: updateCategory ? categoryId : (categoryId ?? this.categoryId),
-      brandId: updateBrand ? brandId : (brandId ?? this.brandId),
-      brandName: updateBrand ? brandName : (brandName ?? this.brandName),
+      brands: updateBrand ? (brands ?? const []) : (brands ?? this.brands),
+      features: features ?? this.features,
+      filterOptions: filterOptions ?? this.filterOptions,
       priceRangeError: priceRangeError ?? this.priceRangeError,
     );
   }

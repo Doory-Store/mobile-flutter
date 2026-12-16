@@ -119,14 +119,6 @@ Rect _glyphRect(WidgetTester tester, Finder icon) {
   );
 }
 
-/// True when the glyph is painted flipped horizontally (an RTL mirror).
-bool _mirrored(WidgetTester tester, Finder icon) {
-  final box = tester.renderObject<RenderBox>(
-    find.descendant(of: icon, matching: find.byType(RichText)),
-  );
-  return box.getTransformTo(null).storage[0] < 0;
-}
-
 Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   final pdpScroll = find
       .descendant(
@@ -295,11 +287,16 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.byType(Switch), findsNWidgets(2));
-      await tester.tap(find.byType(Switch).first);
+      // MD-61: checkboxes in place of the switches.
+      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
       expect(find.text(ShopStrings.priceWatchOn), findsOneWidget);
-      expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
+      expect(
+        tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+        isTrue,
+      );
     });
 
     testWidgets('sticky notify uses the on-device stock watch', (tester) async {
@@ -329,7 +326,10 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(tester.widget<Switch>(find.byType(Switch).at(1)).value, isTrue);
+      expect(
+        tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value,
+        isTrue,
+      );
     });
 
     testWidgets('share opens a sheet with the product link', (tester) async {
@@ -429,8 +429,11 @@ void main() {
       expect(pdpRowChevronIcon.matchTextDirection, isTrue);
     });
 
-    testWidgets('description chevron: same glyph rect as the view-store row '
-        '(long real description)', (tester) async {
+    // MD-61: the description row has no chevron (it matched the view-store
+    // row's glyph before); «عرض المزيد» stays.
+    testWidgets('description: no chevron, long text keeps «عرض المزيد»', (
+      tester,
+    ) async {
       await _phone(tester);
       final prefs = await _prefs();
       await tester.pumpWidget(
@@ -448,45 +451,21 @@ void main() {
         of: title,
         matching: find.byType(PdpExpandable),
       );
-      final arrow = find.descendant(
-        of: find.descendant(
+      expect(
+        find.descendant(
           of: section,
           matching: find.byKey(const ValueKey('pdp-expand-arrow')),
         ),
-        matching: find.byType(Icon),
+        findsNothing,
       );
-      expect(arrow, findsOneWidget);
-      expect(tester.widget<Icon>(arrow).icon, Icons.chevron_right);
-      // The long description is really on screen (the real build path).
       expect(
         find.descendant(of: section, matching: find.byType(PdpReadMore)),
         findsOneWidget,
       );
-      final description = _glyphRect(tester, arrow);
-
-      // The glyph is drawn mirrored (RTL): «<».
-      expect(_mirrored(tester, arrow), isTrue);
-      // MD-34: the description starts open; its arrow is turned a quarter (down).
-      final rotation = tester.widget<AnimatedRotation>(
-        find.ancestor(of: arrow, matching: find.byType(AnimatedRotation)),
-      );
-      expect(rotation.turns, -0.25);
-
-      final storeRow = find.widgetWithText(ListTile, PdpStrings.viewStore);
-      await _scrollTo(tester, storeRow);
-      final storeChevron = find
-          .descendant(of: storeRow, matching: find.byIcon(pdpRowChevronIcon))
-          .first;
-      final viewStore = _glyphRect(tester, storeChevron);
-      expect(_mirrored(tester, storeChevron), isTrue);
-
-      // Same global left edge and size as the other rows' rendered glyphs.
-      expect(description.left, moreOrLessEquals(viewStore.left, epsilon: 0.01));
       expect(
-        description.width,
-        moreOrLessEquals(viewStore.width, epsilon: 0.01),
+        find.descendant(of: section, matching: find.text(PdpStrings.showMore)),
+        findsOneWidget,
       );
-      expect(description.left, moreOrLessEquals(pdpRowSideInset));
     });
 
     testWidgets('features row: same chevron, turns to point down when open', (

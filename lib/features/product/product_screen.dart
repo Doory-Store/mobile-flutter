@@ -71,9 +71,11 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
   int? _historyId;
   int? _optionId;
 
-  /// True once the gallery has scrolled out under the top bar: the heart
-  /// and share icons then move from the floating gallery buttons into the bar.
-  bool _pastGallery = false;
+  /// MD-62: each floating gallery button moves into the top bar once its own
+  /// top edge has scrolled up to the bar (the heart, on top, first; then the
+  /// share). Until then both stay stacked on the photo.
+  bool _heartInBar = false;
+  bool _shareInBar = false;
 
   /// The page list's scroll offset: the floating gallery buttons follow it
   /// to stay inside the visible part of the photo (MD-38).
@@ -93,18 +95,14 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     super.dispose();
   }
 
-  /// True once the gallery's bottom edge is at or above the top bar's bottom
-  /// edge, i.e. the photo has fully gone. The gallery is the first child of
-  /// the page list and the list starts right under the bar, so that is
-  /// `pixels >= gallery height`, with the height measured from the laid-out
-  /// gallery (positions read during a scroll notification are a frame old,
-  /// sizes are not).
-  bool _galleryGone(ScrollNotification notification, double fallback) {
+  /// The gallery height, measured from the laid-out gallery (positions read
+  /// during a scroll notification are a frame old, sizes are not).
+  double _measuredGalleryHeight(double fallback) {
     final gallery = _galleryKey.currentContext?.findRenderObject();
     if (gallery is RenderBox && gallery.hasSize) {
       _galleryHeight = gallery.size.height;
     }
-    return notification.metrics.pixels >= (_galleryHeight ?? fallback);
+    return _galleryHeight ?? fallback;
   }
 
   ProductDetailModel? _product(RepoResult<ProductDetailModel>? result) {
@@ -153,16 +151,27 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     }
   }
 
-  Future<void> _addToCart(ProductDetailModel product) {
-    return addProductToCart(
-      context,
-      ref,
-      product,
-      selectedId: _optionId,
-      onOptionPicked: (id) {
-        if (mounted) setState(() => _optionId = id);
-      },
-    );
+  /// An add (and its confirmation sheet) is in flight; taps are ignored.
+  bool _adding = false;
+
+  Future<void> _addToCart(ProductDetailModel product) async {
+    if (_adding) return;
+    _adding = true;
+    try {
+      await addProductToCart(
+        context,
+        ref,
+        product,
+        selectedId: _optionId,
+        onOptionPicked: (id) {
+          if (mounted) setState(() => _optionId = id);
+        },
+        // MD-61: success opens the «تمت الإضافة» sheet, not a toast.
+        confirmWithSheet: true,
+      );
+    } finally {
+      _adding = false;
+    }
   }
 
   @override
@@ -195,8 +204,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
     final saved =
         product != null &&
         ref.watch(favoritesProvider).any((item) => item.id == product.id);
-    // Only a fallback before the gallery is first laid out: the switch uses
-    // the gallery's measured position (_galleryGone).
+    // Only a fallback before the gallery is first laid out: the switches use
+    // the gallery's measured height (_measuredGalleryHeight).
     final galleryHeight =
         MediaQuery.sizeOf(context).width / pdpGalleryAspectRatio;
 
@@ -205,7 +214,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
       appBar: _PdpTopBar(
         product: product,
         saved: saved,
-        showActions: _pastGallery && product != null,
+        showFavorite: _heartInBar && product != null,
+        showShare: _shareInBar && product != null,
         onFavorite: product == null
             ? null
             : () => _toggleFavorite(product, saved),
@@ -252,11 +262,19 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
             onNotification: (notification) {
               if (notification.depth == 0 &&
                   notification.metrics.axis == Axis.vertical) {
-                _scroll.value = notification.metrics.pixels;
-                final pastGallery = _galleryGone(notification, galleryHeight);
-                // Rebuild only when the threshold flips, not on every pixel.
-                if (pastGallery != _pastGallery) {
-                  setState(() => _pastGallery = pastGallery);
+                final pixels = notification.metrics.pixels;
+                _scroll.value = pixels;
+                final gallery = _measuredGalleryHeight(galleryHeight);
+                final heart =
+                    pixels >= _PinnedActionsLayout.heartAtBar(gallery);
+                final share =
+                    pixels >= _PinnedActionsLayout.shareAtBar(gallery);
+                // Rebuild only when a threshold flips, not on every pixel.
+                if (heart != _heartInBar || share != _shareInBar) {
+                  setState(() {
+                    _heartInBar = heart;
+                    _shareInBar = share;
+                  });
                 }
               }
               return false;
@@ -266,7 +284,8 @@ class _ProductScreenState extends ConsumerState<ProductScreen> {
               child: _PdpBody(
                 product: product,
                 saved: saved,
-                actionsInBar: _pastGallery,
+                heartInBar: _heartInBar,
+                shareInBar: _shareInBar,
                 scroll: _scroll,
                 galleryKey: _galleryKey,
                 selected: _selected(product),
@@ -285,16 +304,18 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
   const _PdpTopBar({
     required this.product,
     required this.saved,
-    required this.showActions,
+    required this.showFavorite,
+    required this.showShare,
     required this.onFavorite,
   });
 
   final ProductDetailModel? product;
   final bool saved;
 
-  /// Heart and share show in the bar only once the gallery (and its
-  /// floating buttons) has scrolled away, as on Trendyol.
-  final bool showActions;
+  /// MD-62: each icon shows in the bar only once its floating gallery twin
+  /// has scrolled up to the bar (the heart first, then the share).
+  final bool showFavorite;
+  final bool showShare;
   final VoidCallback? onFavorite;
 
   static const _actionMotion = Duration(milliseconds: 220);
@@ -342,7 +363,7 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
       actions: [
         _animatedSlot(
           key: 'pdp-bar-favorite',
-          child: showActions
+          child: showFavorite
               ? IconButton(
                   key: const ValueKey('pdp-bar-favorite'),
                   tooltip: saved
@@ -358,7 +379,7 @@ class _PdpTopBar extends ConsumerWidget implements PreferredSizeWidget {
         ),
         _animatedSlot(
           key: 'pdp-bar-share',
-          child: showActions
+          child: showShare
               ? IconButton(
                   key: const ValueKey('pdp-bar-share'),
                   tooltip: PdpStrings.share,
@@ -465,7 +486,8 @@ class _PdpBody extends ConsumerWidget {
   const _PdpBody({
     required this.product,
     required this.saved,
-    required this.actionsInBar,
+    required this.heartInBar,
+    required this.shareInBar,
     required this.scroll,
     required this.galleryKey,
     required this.selected,
@@ -475,7 +497,8 @@ class _PdpBody extends ConsumerWidget {
 
   final ProductDetailModel product;
   final bool saved;
-  final bool actionsInBar;
+  final bool heartInBar;
+  final bool shareInBar;
   final ValueListenable<double> scroll;
   final GlobalKey galleryKey;
   final ProductOptionModel? selected;
@@ -493,7 +516,8 @@ class _PdpBody extends ConsumerWidget {
           key: galleryKey,
           product: product,
           saved: saved,
-          actionsInBar: actionsInBar,
+          heartInBar: heartInBar,
+          shareInBar: shareInBar,
           scroll: scroll,
           onFavorite: onFavorite,
         ),
@@ -503,7 +527,7 @@ class _PdpBody extends ConsumerWidget {
         _TitleBlock(product: product),
         _SellerBlock(product: product),
         _CampaignsBlock(campaign: product.campaign),
-        const PdpPaymentCard(),
+        // MD-61: the payment-methods chips (GET /payment-guide) were removed.
         if (product.options.isNotEmpty)
           _OptionsBlock(
             product: product,
@@ -511,23 +535,26 @@ class _PdpBody extends ConsumerWidget {
             onOption: onOption,
           ),
         PdpAlertsCard(productId: product.id),
+        // MD-62 order: «تقييمات المنتج», «وصف المنتج», then «ميزات المنتج».
+        _ReviewsBlock(product: product),
+        if (description != null && description.isNotEmpty)
+          PdpExpandable(
+            key: const ValueKey('pdp-description'),
+            title: PdpStrings.descriptionTitle,
+            initiallyExpanded: true,
+            // MD-61: no arrow on this row; «عرض المزيد» stays.
+            showArrow: false,
+            child: PdpReadMore(text: description, trimLines: 4),
+          ),
         // BACKEND: AVAILABLE GET /products/{id} → buyer_attributes[{label,value}] (hidden when empty)
         if (product.attributes.isNotEmpty)
           PdpExpandable(
+            key: const ValueKey('pdp-features'),
             title: PdpStrings.featuresTitle,
             summary: _featuresSummary(product.attributes),
             child: _FeaturesTable(attributes: product.attributes),
           ),
-        if (description != null && description.isNotEmpty)
-          PdpExpandable(
-            title: PdpStrings.descriptionTitle,
-            initiallyExpanded: true,
-            // MD-34: the arrow turns like «ميزات المنتج» (same PdpExpandable
-            // AnimatedRotation, 200 ms): down while open, back when closed.
-            child: PdpReadMore(text: description, trimLines: 4),
-          ),
         _QuestionsBlock(productId: product.id, sellerName: product.storeName),
-        _ReviewsBlock(product: product),
         const _OtherSellersBlock(),
         // BACKEND: AVAILABLE GET /products/{id}/recommendations → similar
         // (hidden when empty or on failure). related / also_viewed unused.
@@ -551,7 +578,8 @@ class _GalleryBlock extends StatelessWidget {
   const _GalleryBlock({
     required this.product,
     required this.saved,
-    required this.actionsInBar,
+    required this.heartInBar,
+    required this.shareInBar,
     required this.scroll,
     required this.onFavorite,
     super.key,
@@ -560,10 +588,11 @@ class _GalleryBlock extends StatelessWidget {
   final ProductDetailModel product;
   final bool saved;
 
-  /// Once true the heart and share have moved into the top bar: the floating
-  /// buttons fade and shrink away (same timing as the bar icons) and stop
-  /// taking taps.
-  final bool actionsInBar;
+  /// MD-62: once true that button has moved into the top bar: the floating
+  /// one fades and shrinks away (same timing as the bar icon) and stops
+  /// taking taps. The heart (on top) goes first, then the share.
+  final bool heartInBar;
+  final bool shareInBar;
 
   /// The page scroll offset (MD-38): keeps the buttons in the visible part.
   final ValueListenable<double> scroll;
@@ -592,60 +621,47 @@ class _GalleryBlock extends StatelessWidget {
               child: _GalleryBadge(label: product.badgeLabels.first),
             ),
           // MD-38: pinned 8 px under the top bar while any of the photo is
-          // on screen (they used to scroll off with the top of the photo
-          // long before the photo had gone), clamped inside the gallery.
+          // on screen, clamped inside the gallery.
+          // MD-62: always stacked (never side by side). Near the end the
+          // column rides up with the photo's bottom edge, so the heart
+          // reaches the bar first and moves into it, then the share.
           Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, box) => ValueListenableBuilder<double>(
-                valueListenable: scroll,
-                builder: (context, offset, _) {
-                  // Less photo left than the stacked buttons need: put them
-                  // side by side so both stay on the remaining strip.
-                  final visible = box.maxHeight - math.max(0.0, offset);
-                  final sideBySide =
-                      visible < _PinnedActionsLayout.stackedExtent;
-                  return CustomSingleChildLayout(
-                    delegate: _PinnedActionsLayout(
-                      scroll: scroll,
-                      textDirection: Directionality.of(context),
+            child: CustomSingleChildLayout(
+              delegate: _PinnedActionsLayout(
+                scroll: scroll,
+                textDirection: Directionality.of(context),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _GalleryAction(
+                    hidden: heartInBar,
+                    child: PdpRoundButton(
+                      key: const ValueKey('pdp-gallery-favorite'),
+                      tooltip: saved
+                          ? DooryStrings.removeFavorite
+                          : DooryStrings.addFavorite,
+                      icon: saved ? Icons.favorite : Icons.favorite_border,
+                      color: saved ? DooryColors.primary : null,
+                      onTap: onFavorite,
                     ),
-                    child: Flex(
-                      direction: sideBySide ? Axis.horizontal : Axis.vertical,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _GalleryAction(
-                          hidden: actionsInBar,
-                          child: PdpRoundButton(
-                            key: const ValueKey('pdp-gallery-favorite'),
-                            tooltip: saved
-                                ? DooryStrings.removeFavorite
-                                : DooryStrings.addFavorite,
-                            icon: saved
-                                ? Icons.favorite
-                                : Icons.favorite_border,
-                            color: saved ? DooryColors.primary : null,
-                            onTap: onFavorite,
-                          ),
-                        ),
-                        const SizedBox.square(dimension: 8),
-                        _GalleryAction(
-                          hidden: actionsInBar,
-                          child: PdpRoundButton(
-                            key: const ValueKey('pdp-gallery-share'),
-                            tooltip: PdpStrings.share,
-                            icon: Icons.share_outlined,
-                            onTap: () => showPdpShareSheet(
-                              context,
-                              url: product.shareUrl,
-                              name: product.name,
-                              text: product.shareText,
-                            ),
-                          ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox.square(dimension: 8),
+                  _GalleryAction(
+                    hidden: shareInBar,
+                    child: PdpRoundButton(
+                      key: const ValueKey('pdp-gallery-share'),
+                      tooltip: PdpStrings.share,
+                      icon: Icons.share_outlined,
+                      onTap: () => showPdpShareSheet(
+                        context,
+                        url: product.shareUrl,
+                        name: product.name,
+                        text: product.shareText,
+                      ),
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
             ),
           ),
@@ -664,8 +680,22 @@ class _PinnedActionsLayout extends SingleChildLayoutDelegate {
 
   static const inset = 8.0;
 
-  /// Two 48 px round buttons, the 8 px gap and both insets.
-  static const stackedExtent = 48.0 * 2 + 8 + inset * 2;
+  /// One round gallery button and the gap between the two.
+  static const buttonExtent = 48.0;
+  static const gap = 8.0;
+
+  /// The stacked column: two buttons and the gap.
+  static const columnExtent = buttonExtent * 2 + gap;
+
+  /// MD-62: the scroll offset at which the heart's top edge reaches the top
+  /// bar. The column then sits on the gallery's bottom edge, so its top is
+  /// `galleryHeight - columnExtent` down the page.
+  static double heartAtBar(double galleryHeight) =>
+      galleryHeight - columnExtent;
+
+  /// MD-62: the same for the share, one button and the gap lower.
+  static double shareAtBar(double galleryHeight) =>
+      heartAtBar(galleryHeight) + buttonExtent + gap;
 
   final ValueListenable<double> scroll;
   final TextDirection textDirection;
@@ -830,18 +860,7 @@ class _TitleBlock extends ConsumerWidget {
               ),
             ),
           ),
-          if (product.categoryName != null && product.categorySlug != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 4),
-              child: InkWell(
-                onTap: () => pushCategory(context, product.categorySlug!),
-                child: Text(
-                  product.categoryName!,
-                  style: DooryTypography.label(context)
-                      .copyWith(color: DooryColors.primary),
-                ),
-              ),
-            ),
+          // MD-61: the orange category link under the title was removed.
           if (rating != null) ...[
             const SizedBox(height: 8),
             InkWell(
@@ -855,7 +874,7 @@ class _TitleBlock extends ConsumerWidget {
                       style: DooryTypography.labelStrong(context),
                     ),
                     const SizedBox(width: 4),
-                    StarsRow(rating: rating.round(), size: 16),
+                    StarsRow(rating: rating, size: 16),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
@@ -962,7 +981,6 @@ Future<void> _openReviews(
     reviews: reviews,
     averageRating: product.averageRating,
     reviewsCount: product.reviewsCount,
-    sellerName: product.storeName,
   );
 }
 
@@ -1196,7 +1214,20 @@ class _SellerBlock extends ConsumerWidget {
     return PdpBlock(
       child: Row(
         children: [
+          // MD-61: «البائع» on the right of the store image (RTL start); the
+          // name beside it comes from GET /products/{id} → store.name.
+          Text(
+            PdpStrings.sellerTitle,
+            key: const ValueKey('pdp-seller-label'),
+            // MD-62: black, like the store name.
+            style: DooryTypography.label(context)
+                .copyWith(color: DooryColors.textPrimary),
+          ),
+          const SizedBox(width: 8),
+          // BACKEND: MISSING store logo on GET /products/{id} → store (only
+          // id, name, slug, rating, counts): the first letter stands in.
           CircleAvatar(
+            key: const ValueKey('pdp-seller-avatar'),
             radius: 22,
             backgroundColor: DooryColors.primarySubtle,
             child: Text(
@@ -1215,8 +1246,10 @@ class _SellerBlock extends ConsumerWidget {
                   Row(
                     children: [
                       Flexible(
+                        // BACKEND: AVAILABLE GET /products/{id} → store.name
                         child: Text(
                           name,
+                          key: const ValueKey('pdp-seller-name'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: DooryTypography.labelStrong(context),
@@ -1441,6 +1474,14 @@ class _QuestionsBlock extends ConsumerWidget {
   }
 }
 
+/// Reviews with a non-empty comment, or null unless [page] holds every
+/// review (`meta.total`), so the count is never a guess (MD-65).
+@visibleForTesting
+int? productCommentsCount(ProductReviewPage page) {
+  if (page.items.length < page.total) return null;
+  return page.items.where((r) => r.comment?.trim().isNotEmpty ?? false).length;
+}
+
 class _ReviewsBlock extends ConsumerWidget {
   const _ReviewsBlock({required this.product});
 
@@ -1453,10 +1494,14 @@ class _ReviewsBlock extends ConsumerWidget {
     final async = ref.watch(productReviewPageProvider(product.id));
     final result = async.asData?.value;
     final failed = !async.isLoading && result is! RepoOk<ProductReviewPage>;
-    final reviews = result is RepoOk<ProductReviewPage>
-        ? result.data.items
-        : const <Review>[];
+    final page = result is RepoOk<ProductReviewPage> ? result.data : null;
+    final reviews = page?.items ?? const <Review>[];
     final rating = product.averageRating;
+    // MD-65 «N من التقييمات | M من التعليقات». Ratings: BACKEND AVAILABLE
+    // `reviews_count` (every review carries a rating). Comments: BACKEND
+    // MISSING a count field; counted from the list only when it holds every
+    // review (meta.total), otherwise left out rather than guessed.
+    final comments = page == null ? null : productCommentsCount(page);
     return PdpBlock(
       padding: const EdgeInsetsDirectional.fromSTEB(0, 14, 0, 14),
       child: Column(
@@ -1480,11 +1525,12 @@ class _ReviewsBlock extends ConsumerWidget {
                     style: DooryTypography.page(context),
                   ),
                   const SizedBox(width: 6),
-                  StarsRow(rating: rating.round(), size: 16),
+                  StarsRow(rating: rating, size: 16),
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      PdpStrings.ratingsCount(product.reviewsCount),
+                      PdpStrings.ratingsSummary(product.reviewsCount, comments),
+                      key: const ValueKey('pdp-reviews-summary'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: DooryTypography.label(context),
@@ -1527,11 +1573,8 @@ class _ReviewsBlock extends ConsumerWidget {
             )
           else
             SizedBox(
-              // Taller only when a shown review carries a seller reply (MD-34),
-              // the same height as the questions rail.
-              height: reviews.take(6).any((r) => r.sellerReply != null)
-                  ? 230
-                  : 150,
+              // MD-65: every card has the same fixed width and height.
+              height: PdpReviewCard.railHeight,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
@@ -1539,12 +1582,10 @@ class _ReviewsBlock extends ConsumerWidget {
                 separatorBuilder: (context, index) => const SizedBox(width: 10),
                 itemBuilder: (context, index) => InkWell(
                   onTap: () => _openReviews(context, ref, product),
-                  child: SingleChildScrollView(
-                    child: PdpReviewCard(
-                      review: reviews[index],
-                      width: 260,
-                      sellerName: product.storeName,
-                    ),
+                  child: PdpReviewCard(
+                    review: reviews[index],
+                    width: PdpReviewCard.railWidth,
+                    height: PdpReviewCard.railHeight,
                   ),
                 ),
               ),

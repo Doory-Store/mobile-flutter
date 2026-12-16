@@ -150,11 +150,22 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(DooryStrings.demo), findsWidgets);
-    expect(
-      find.textContaining('خبز تنور بلدي', findRichText: true),
-      findsWidgets,
-    );
     expect(find.text(DooryStrings.retry), findsWidgets);
+    // MD-63: the taller category strip pushes the fixture shelf a little
+    // lower, so scroll the Home feed to it.
+    final fixture = find.textContaining('خبز تنور بلدي', findRichText: true);
+    final feed = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .first;
+    for (var i = 0; i < 10 && fixture.evaluate().isEmpty; i++) {
+      await tester.drag(feed, const Offset(0, -200));
+      await tester.pumpAndSettle();
+    }
+    expect(fixture, findsWidgets);
   });
 
   testWidgets('a rejected home does not swap in sample products', (

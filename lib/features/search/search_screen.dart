@@ -37,17 +37,32 @@ import '../../core/widgets/safe_network_image.dart';
 /// `q`). Suggestions are built on the device from history, popular terms,
 /// and the live category tree.
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({required this.initialQuery, super.key});
+  const SearchScreen({
+    required this.initialQuery,
+    this.initialText = '',
+    super.key,
+  });
 
   final String initialQuery;
+
+  /// MD-58: text put in the field without searching (the category page's
+  /// name). Ignored when [initialQuery] is set: an existing query is kept.
+  final String initialText;
+
+  /// What the field starts with.
+  String get fieldText =>
+      initialQuery.trim().isNotEmpty ? initialQuery : initialText;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  late final TextEditingController _field = TextEditingController(
-    text: widget.initialQuery,
+  late final TextEditingController _field = TextEditingController.fromValue(
+    TextEditingValue(
+      text: widget.fieldText,
+      selection: TextSelection.collapsed(offset: widget.fieldText.length),
+    ),
   );
   final _focus = FocusNode();
   final _scroll = ScrollController();
@@ -58,8 +73,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// field keeps its focus, cursor, and IME composing region.
   late String _query = widget.initialQuery.trim();
 
-  /// What the shopper is typing, debounced, for the suggestion list.
-  late String _typed = widget.initialQuery.trim();
+  /// What the shopper is typing, debounced, for the suggestion list. A
+  /// prefilled [SearchScreen.initialText] counts as typed (suggestions).
+  late String _typed = widget.fieldText.trim();
 
   /// True while a keystroke waits for the debounce.
   bool _pending = false;
@@ -1166,6 +1182,7 @@ class _FilterBar extends ConsumerWidget {
                 favoritesStyle: true,
                 categoriesGroup: true,
                 allCategories: true,
+                featureOptions: state.filterOptions,
                 slideFromBottom: true,
               );
               if (next != null) await notifier.applyFilters(next);

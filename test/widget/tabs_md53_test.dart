@@ -1,10 +1,14 @@
-// MD-53: the store tabs show «الصفحة الرئيسية» in full, and the notifications
-// tab «تنبيهات المنتجات» is full size with a margin from the left edge.
+// MD-53: the store tabs show «الصفحة الرئيسية» in full. MD-67: the
+// notifications tabs use the shared DooryTabStrip (replaces the MD-53 shift).
+import 'dart:math' as math;
+
 import 'package:doory_mobile/app/router.dart';
 import 'package:doory_mobile/core/config/app_config.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/network/auth_token.dart';
+import 'package:doory_mobile/core/theme/doory_colors.dart';
 import 'package:doory_mobile/core/theme/doory_theme.dart';
+import 'package:doory_mobile/core/widgets/doory_tab_strip.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/models/commerce_models.dart';
 import 'package:doory_mobile/data/repositories/commerce/commerce_contracts.dart';
@@ -311,13 +315,16 @@ void main() {
     }
   });
 
-  group('MD-53 notifications tabs', () {
+  // MD-67: the notifications strip is the shared DooryTabStrip: 48 dp, four
+  // equal quarters, labels centred in their quarter (no MD-53 shift), a
+  // full-quarter 2 dp primary underline over a 1 dp border divider.
+  group('MD-67 notifications tab strip', () {
     for (final width in [411.0, 411.4, 360.0]) {
       for (final scale in [1.0, 1.15]) {
         for (final selected in [false, true]) {
           testWidgets(
-            'labels full size, «تنبيهات المنتجات» margin at $width dp, '
-            'scale $scale, ${selected ? 'selected' : 'unselected'}',
+            'labels centred in equal quarters at $width dp, scale $scale, '
+            '${selected ? 'alerts selected' : 'first tab selected'}',
             (tester) async {
               await _pumpNotifications(tester, width, scale);
               if (selected) {
@@ -327,75 +334,190 @@ void main() {
                 await tester.pumpAndSettle();
               }
               expect(tester.takeException(), isNull);
-              final rects = <NotificationTab, Rect>{};
-              for (final tab in NotificationTab.values) {
+              final bar = find.byKey(const ValueKey('notification-tabs'));
+              expect(tester.getSize(bar).height, 48, reason: 'strip height');
+              final quarter = width / 4;
+              final order = NotificationTab.values;
+              final selectedIndex = selected ? order.length - 1 : 0;
+              final lineHeight = 18 * scale;
+              for (var i = 0; i < order.length; i++) {
+                final tab = order[i];
+                final reason = '${tab.label} @ $width/$scale sel=$selected';
                 final f = find.descendant(
                   of: find.byKey(ValueKey('notification-tab-${tab.name}')),
                   matching: find.text(tab.label),
                 );
-                _expectFullyShown(
-                  tester,
-                  f,
-                  '${tab.label} @ $width/$scale sel=$selected',
+                final paragraph = tester.renderObject<RenderParagraph>(f);
+                expect(paragraph.didExceedMaxLines, isFalse, reason: reason);
+                expect(
+                  paragraph.overflow,
+                  isNot(TextOverflow.ellipsis),
+                  reason: reason,
                 );
-                rects[tab] = tester.getRect(f);
+                expect(_paintScaleX(tester, f), closeTo(1, 0.001));
+                for (final clip in _horizontalClips(tester, f)) {
+                  expect(clip, contains('inside=true'), reason: reason);
+                }
+                // Same style in both states; only the colour changes.
+                final style = paragraph.text.style!;
+                expect(style.fontSize, 14, reason: reason);
+                expect(style.fontWeight, FontWeight.w600, reason: reason);
+                expect(
+                  style.color,
+                  i == selectedIndex
+                      ? DooryColors.primary
+                      : DooryColors.textSecondary,
+                  reason: reason,
+                );
+                // Inside its own quarter (RTL: «الكل» right-most), centred.
+                final right = width - i * quarter;
+                final left = right - quarter;
+                final rect = tester.getRect(f);
+                expect(rect.left, greaterThanOrEqualTo(left - 0.5));
+                expect(rect.right, lessThanOrEqualTo(right + 0.5));
+                expect(
+                  rect.center.dx,
+                  closeTo(left + quarter / 2, 0.5),
+                  reason: '$reason: centred',
+                );
+                // «تنبيهات المنتجات» wraps to two lines; the others fit one.
+                expect(
+                  paragraph.size.height,
+                  closeTo(
+                    tab == NotificationTab.productAlerts
+                        ? 2 * lineHeight
+                        : lineHeight,
+                    1,
+                  ),
+                  reason: '$reason: lines',
+                );
                 // ignore: avoid_print
                 print(
-                  'MD53 NOTIF w=$width s=$scale sel=$selected ${tab.label}: '
-                  '${_fmt(tester, f)}',
+                  'MD67 NOTIF w=$width s=$scale sel=$selected ${tab.label}: '
+                  'left=${rect.left.toStringAsFixed(1)} '
+                  'right=${rect.right.toStringAsFixed(1)} '
+                  'h=${rect.height.toStringAsFixed(1)}',
                 );
               }
-              final alerts = rects[NotificationTab.productAlerts]!;
+              final alerts = tester.getRect(
+                find.text(NotificationTab.productAlerts.label),
+              );
               expect(
                 alerts.left,
                 greaterThanOrEqualTo(12 - 0.01),
                 reason: 'margin from the left screen edge',
               );
-              // Other labels fully on screen, «الكل» a few dp from the right.
-              for (final tab in NotificationTab.values) {
-                expect(rects[tab]!.left, greaterThanOrEqualTo(0));
-                expect(rects[tab]!.right, lessThanOrEqualTo(width));
+              // Equal quarters (tap areas).
+              for (var i = 0; i < order.length; i++) {
+                final ink = tester.getRect(
+                  find
+                      .ancestor(
+                        of: find.byKey(
+                          ValueKey('notification-tab-${order[i].name}'),
+                        ),
+                        matching: find.byType(InkWell),
+                      )
+                      .first,
+                );
+                expect(ink.width, closeTo(quarter, 0.5));
+                expect(ink.right, closeTo(width - i * quarter, 0.5));
               }
+              // The underline: 2 dp primary over the whole selected quarter,
+              // flush with the bottom; the divider: 1 dp border, full width.
+              Offset? from;
+              Offset? to;
+              Offset? dividerFrom;
+              Offset? dividerTo;
               expect(
-                width - rects[NotificationTab.all]!.right,
-                greaterThanOrEqualTo(4),
+                bar,
+                paints..everything((method, args) {
+                  if (method != #drawLine) return true;
+                  final paint = args[2] as Paint;
+                  // Paint stores colours as floats: compare as ARGB.
+                  final argb = paint.color.toARGB32();
+                  if (argb == DooryColors.border.toARGB32() &&
+                      paint.strokeWidth == 1) {
+                    dividerFrom = args[0] as Offset;
+                    dividerTo = args[1] as Offset;
+                  }
+                  if (argb == DooryColors.primary.toARGB32() &&
+                      paint.strokeWidth == 2) {
+                    from = args[0] as Offset;
+                    to = args[1] as Offset;
+                  }
+                  return true;
+                }),
               );
-              // RTL order, no overlaps.
-              final order = NotificationTab.values;
-              for (var i = 1; i < order.length; i++) {
-                expect(
-                  rects[order[i]]!.right,
-                  lessThanOrEqualTo(rects[order[i - 1]]!.left),
-                  reason: '${order[i].label} overlaps ${order[i - 1].label}',
-                );
-              }
-              // The four tabs still share the width evenly (equal quarters).
-              final quarter = width / 4;
-              final inkRects = [
-                for (final tab in order)
-                  tester.getRect(
-                    find
-                        .ancestor(
-                          of: find.byKey(
-                            ValueKey('notification-tab-${tab.name}'),
-                          ),
-                          matching: find.byType(InkWell),
-                        )
-                        .first,
-                  ),
-              ];
-              for (var i = 0; i < inkRects.length; i++) {
-                expect(inkRects[i].width, closeTo(quarter, 0.5));
-                expect(
-                  inkRects[i].right,
-                  closeTo(width - i * quarter, 0.5),
-                  reason: 'quarter ${order[i].label}',
-                );
-              }
+              expect(dividerFrom, isNotNull, reason: 'divider drawn');
+              expect(from, isNotNull, reason: 'indicator drawn');
+              expect(
+                (dividerTo!.dx - dividerFrom!.dx).abs(),
+                closeTo(width, 0.5),
+              );
+              expect(dividerFrom!.dy, closeTo(48 - 0.5, 0.5));
+              // Square caps add 1 dp at each end of the deflated line.
+              final lineLeft = math.min(from!.dx, to!.dx) - 1;
+              final lineRight = math.max(from!.dx, to!.dx) + 1;
+              final selRight = width - selectedIndex * quarter;
+              expect(lineRight - lineLeft, closeTo(quarter, 0.5));
+              expect(lineRight, closeTo(selRight, 0.5));
+              expect(from!.dy, closeTo(48 - 1, 0.01), reason: '2 dp, flush');
             },
           );
         }
       }
     }
+
+    testWidgets('the strip grows with large text so two lines still fit', (
+      tester,
+    ) async {
+      await _pumpNotifications(tester, 360, 1.3);
+      expect(tester.takeException(), isNull);
+      final bar = find.byKey(const ValueKey('notification-tabs'));
+      // max(46, ceil(2 x 18 x 1.3) + 4) + 2 = 53.
+      expect(tester.getSize(bar).height, 53);
+      final alerts = tester.renderObject<RenderParagraph>(
+        find.text(NotificationTab.productAlerts.label),
+      );
+      expect(alerts.didExceedMaxLines, isFalse);
+    });
+
+    testWidgets('DooryTabStrip config: underline tabs, one label style', (
+      tester,
+    ) async {
+      await _pumpNotifications(tester, 411, 1);
+      final bar = tester.widget<TabBar>(
+        find.byKey(const ValueKey('notification-tabs')),
+      );
+      expect(bar.isScrollable, isFalse);
+      expect(bar.tabAlignment, TabAlignment.fill);
+      expect(bar.indicatorSize, TabBarIndicatorSize.tab);
+      expect(bar.indicatorWeight, 2);
+      final indicator = bar.indicator! as UnderlineTabIndicator;
+      expect(indicator.borderSide.width, 2);
+      expect(indicator.borderSide.color, DooryColors.primary);
+      expect(bar.dividerColor, DooryColors.border);
+      expect(bar.dividerHeight, 1);
+      expect(bar.labelPadding, const EdgeInsets.symmetric(horizontal: 8));
+      expect(bar.labelColor, DooryColors.primary);
+      expect(bar.unselectedLabelColor, DooryColors.textSecondary);
+      expect(bar.labelStyle, bar.unselectedLabelStyle);
+      expect(bar.labelStyle!.fontSize, 14);
+      expect(bar.labelStyle!.height, 18 / 14);
+      expect(bar.labelStyle!.fontWeight, FontWeight.w600);
+      expect(
+        bar.overlayColor!.resolve({WidgetState.pressed}),
+        DooryColors.primarySubtle,
+      );
+      expect(find.byType(DooryTabStrip), findsOneWidget);
+      // The MD-53 label shift (OverflowBox + translate) is gone.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('notification-tabs')),
+          matching: find.byType(OverflowBox),
+        ),
+        findsNothing,
+      );
+    });
   });
 }

@@ -374,9 +374,11 @@ class _BestSellers extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
     const width = 150.0;
+    final viewers = ProductCardMetrics.anyViewers(items);
     final height = ProductCardMetrics.cardHeight(
       width,
       ProductCardMetrics.scaleOf(context),
+      showViewers: viewers,
     );
     return Column(
       key: const ValueKey('store-home-best'),
@@ -394,8 +396,11 @@ class _BestSellers extends StatelessWidget {
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
             itemCount: items.length,
             separatorBuilder: (context, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) =>
-                ProductCard(product: items[index], width: width),
+            itemBuilder: (context, index) => ProductCard(
+              product: items[index],
+              width: width,
+              showViewers: viewers,
+            ),
           ),
         ),
       ],

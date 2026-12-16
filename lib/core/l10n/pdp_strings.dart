@@ -18,6 +18,13 @@ abstract final class PdpStrings {
   static const specialCode = 'رمز خاص لك';
 
   static String ratingsCount(int count) => '$count من التقييمات';
+  static String commentsCount(int count) => '$count من التعليقات';
+
+  /// «226 من التقييمات | 91 من التعليقات» (MD-65); ratings only while the
+  /// comments count is unknown.
+  static String ratingsSummary(int ratings, int? comments) => comments == null
+      ? ratingsCount(ratings)
+      : '${ratingsCount(ratings)} | ${commentsCount(comments)}';
   static String favoritesCount(String count) => '$count من التفضيلات';
 
   static const campaignsTitle = 'العروض المتوفرة';
@@ -41,7 +48,8 @@ abstract final class PdpStrings {
   static const showMore = 'عرض المزيد';
   static const showLess = 'عرض أقل';
 
-  static const sellerTitle = 'البائع';
+  /// MD-62: the seller row's label, with a colon.
+  static const sellerTitle = 'البائع:';
 
   /// «1.2 ألف متابع», «200 متابع», «3.4 مليون متابع».
   static String followers(int count) => '${compactCount(count)} متابع';
@@ -74,7 +82,7 @@ abstract final class PdpStrings {
   static const questionsTitle = 'أسئلة وأجوبة عن المنتج';
   static String all(int count) => 'الكل ($count)';
   static const sellerAnswer = 'إجابة البائع';
-  static const sellerReply = 'ردّ البائع';
+  static const sellerReply = 'رد البائع';
   static const askQuestion = 'اسأل البائع';
   static const questionHint = 'اكتب سؤالك للبائع عن المنتج';
   static const sendQuestion = 'إرسال السؤال';
@@ -126,6 +134,9 @@ abstract final class PdpStrings {
   static const moreTitle = 'المزيد';
 
   static const addToCart = 'إضافة إلى السلة';
+
+  // MD-61: choice after a successful add on the product page.
+  static const goToCart = 'الانتقال إلى السلة';
   static const notifyMe = 'نبّهني عند التوفّر';
   static const priceDropAlert = 'تنبيه انخفاض السعر';
   static const backInStockAlert = 'تنبيه عودة التوفر';

@@ -171,7 +171,11 @@ class ListingController extends FamilyNotifier<ListingState, String> {
         .products(
           ProductsQuery(
             categoryId: state.filters.categoryId ?? node?.id,
-            brandId: brandId ?? state.filters.brandId,
+            brandId: brandId,
+            brandSlugs: state.filters.brandSlugs,
+            features: state.filters.featurePairs,
+            // MD-64: page 1 asks for `filter_options` (`filters={}` at least).
+            withFilterOptions: reset,
             sort: sort,
             minPriceSyp: state.filters.minPrice ?? minPrice,
             maxPriceSyp: state.filters.maxPrice ?? maxPrice,
@@ -208,6 +212,7 @@ class ListingController extends FamilyNotifier<ListingState, String> {
           children: node?.children,
           rootCategoryId: node?.id,
           clearMessage: true,
+          filterOptions: reset ? data.filterOptions : null,
         );
       case RepoUnavailable<ProductPage>(:final sample, :final message):
         state = state.copyWith(

@@ -2,33 +2,26 @@
 abstract final class CardStrings {
   static const verified = 'علامة تجارية موثّقة';
 
+  // PDP social-proof ticker (product detail, unchanged by MD-59).
   static const viewersLead = 'شاهده ';
   static String viewersTail(int hours) => ' شخصاً خلال آخر $hours ساعة';
   static String viewers(int count, int hours) =>
       '$viewersLead$count${viewersTail(hours)}';
 
+  /// MD-59 card line from `viewer_activity`: «1.2 ألف شاهدوه خلال 24 ساعة».
+  static String cardViewers(String count, int hours) =>
+      '$count شاهدوه خلال $hours ساعة';
+
   static String reviewCount(int count) => '($count)';
   static const photoReviews = 'تقييمات بالصور';
-
-  static const netDiscountPlaceholder = 'خصم صافٍ';
-  static String netDiscount(int percent) =>
-      '$netDiscountPlaceholder \u2066$percent%\u2069';
 
   static String discountBadge(int percent) => '\u2066-$percent%\u2069';
   static String instead(String oldPrice, int percent) =>
       'بدلًا من $oldPrice، خصم $percent%';
 
-  /// Placeholder favorites count shown in red until the server sends one.
+  /// Placeholder favorites count on the PDP ticker (BACKEND: MISSING). MD-59
+  /// removed the listing-card and «مقترحات لك» purchase samples.
   static const sampleFavoritesCount = 25;
-
-  /// Listing-card sample (BACKEND: MISSING). Formats as «1.2 ألف».
-  static const sampleListingFavoritesCount = 1247;
-
-  /// Purchase-count sample (BACKEND: MISSING), shown in red.
-  static const samplePurchasedCount = 20;
-
-  /// «اشترى 20 شخصاً هذا المنتج».
-  static String purchasedBy(int count) => 'اشترى $count شخصاً هذا المنتج';
 
   /// «25 شخصاً أضافوه إلى المفضلة».
   static String favoritedBy(int count) => '$count شخصاً أضافوه إلى المفضلة';

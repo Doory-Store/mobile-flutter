@@ -787,9 +787,9 @@ void main() {
     );
   });
 
-  test('card metrics: purchased-by adds one 14 dp row only when asked', () {
-    expect(ProductCardMetrics.textBlockHeight(1), 94);
-    expect(ProductCardMetrics.textBlockHeight(1, showPurchasedBy: true), 110);
+  test('card metrics: viewers add one 14 dp row only when asked (MD-59)', () {
+    expect(ProductCardMetrics.textBlockHeight(1), 78);
+    expect(ProductCardMetrics.textBlockHeight(1, showViewers: true), 94);
   });
 
   testWidgets('row: store line, name under it, Home card details', (

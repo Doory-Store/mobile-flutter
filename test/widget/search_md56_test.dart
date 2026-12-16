@@ -252,7 +252,9 @@ void main() {
       final call = _searchCalls.last;
       expect(call['q'], 'زيت');
       expect(call['category'], 21);
-      expect(call['brand'], 5);
+      // MD-64: brands go in filters.brands (slugs), not `brand`.
+      expect(call['filters'], '{"brands":["brand-s"]}');
+      expect(call.containsKey('brand'), isFalse);
       expect(call['min_price_syp'], 1000);
       expect(call['max_price_syp'], 9000);
       expect(call.containsKey('category_ids'), isFalse);

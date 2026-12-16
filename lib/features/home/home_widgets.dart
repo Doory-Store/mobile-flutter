@@ -217,16 +217,24 @@ class HomeRail extends StatelessWidget {
             constraints.maxWidth + sizingExtra,
             scale,
           );
+          final viewers = ProductCardMetrics.anyViewers(products);
           return SizedBox(
-            height: ProductCardMetrics.cardHeight(cardWidth, scale),
+            height: ProductCardMetrics.cardHeight(
+              cardWidth,
+              scale,
+              showViewers: viewers,
+            ),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsetsDirectional.symmetric(horizontal: edgePadding),
               itemCount: products.length,
               separatorBuilder: (context, index) =>
                   const SizedBox(width: ProductCardMetrics.gap),
-              itemBuilder: (context, index) =>
-                  ProductCard(product: products[index], width: cardWidth),
+              itemBuilder: (context, index) => ProductCard(
+                product: products[index],
+                width: cardWidth,
+                showViewers: viewers,
+              ),
             ),
           );
         },

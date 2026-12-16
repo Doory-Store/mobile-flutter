@@ -106,7 +106,13 @@ void main() {
     final rig = _Rig();
     await _pump(tester, rig, 'grocery');
     expect(rig.products, hasLength(1));
-    expect(rig.last, {'page': 1, 'per_page': 24, 'category': 3});
+    // MD-64: page 1 also sends `filters={}` to get `filter_options`.
+    expect(rig.last, {
+      'page': 1,
+      'per_page': 24,
+      'category': 3,
+      'filters': '{}',
+    });
   });
 
   testWidgets(
@@ -179,7 +185,8 @@ void main() {
     expect(rig.last['category'], 12);
   });
 
-  testWidgets('filter screen brand sends brand_id from GET /brands', (
+  // MD-64: the brand filter sends slugs in `filters.brands`, not brand_id.
+  testWidgets('filter screen brand sends filters.brands from GET /brands', (
     tester,
   ) async {
     final rig = _Rig();
@@ -200,7 +207,8 @@ void main() {
     await tester.tap(find.textContaining(CatalogStrings.showResults));
     await tester.pumpAndSettle();
 
-    expect(rig.last['brand_id'], 11);
+    expect(rig.last['filters'], '{"brands":["dar"]}');
+    expect(rig.last.containsKey('brand_id'), isFalse);
     expect(rig.last['category'], 3);
     // The filter chip counts the brand.
     expect(find.text('1'), findsWidgets);
@@ -216,6 +224,7 @@ void main() {
     await tester.tap(find.textContaining(CatalogStrings.showResults));
     await tester.pumpAndSettle();
     expect(rig.last.containsKey('brand_id'), isFalse);
+    expect(rig.last['filters'], '{}');
   });
 
   testWidgets('filter screen sends brand with price and category together', (
@@ -240,7 +249,7 @@ void main() {
     await tester.tap(find.textContaining(CatalogStrings.showResults));
     await tester.pumpAndSettle();
 
-    expect(rig.last['brand_id'], 6);
+    expect(rig.last['filters'], '{"brands":["warda"]}');
     expect(rig.last['min_price_syp'], 1000);
     expect(rig.last['category'], 3);
   });

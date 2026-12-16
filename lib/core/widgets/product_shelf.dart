@@ -52,8 +52,13 @@ class ProductShelf extends StatelessWidget {
                   constraints.maxWidth,
                   scale,
                 );
+                final viewers = ProductCardMetrics.anyViewers(products);
                 return SizedBox(
-                  height: ProductCardMetrics.cardHeight(cardWidth, scale),
+                  height: ProductCardMetrics.cardHeight(
+                    cardWidth,
+                    scale,
+                    showViewers: viewers,
+                  ),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsetsDirectional.symmetric(
@@ -66,6 +71,7 @@ class ProductShelf extends StatelessWidget {
                       return ProductCard(
                         product: products[index],
                         width: cardWidth,
+                        showViewers: viewers,
                       );
                     },
                   ),

@@ -104,12 +104,22 @@ void pushCollection(BuildContext context, HomeCollection collection) {
   context.push('$prefix/products?collection=${collection.key}');
 }
 
-void pushSearch(BuildContext context, [String query = '']) {
+/// Opens search. [query] runs a search at once (`q`). Without one,
+/// [prefill] only puts text in the field (`text`, MD-58: the category
+/// page's name), so the shopper sees suggestions and can edit or submit.
+void pushSearch(
+  BuildContext context, [
+  String query = '',
+  String prefill = '',
+]) {
   final prefix = currentTabPrefix(context);
   final trimmed = query.trim();
-  final location = trimmed.isEmpty
-      ? '$prefix/search'
-      : '$prefix/search?q=${Uri.encodeQueryComponent(trimmed)}';
+  final text = prefill.trim();
+  final location = trimmed.isNotEmpty
+      ? '$prefix/search?q=${Uri.encodeQueryComponent(trimmed)}'
+      : text.isNotEmpty
+      ? '$prefix/search?text=${Uri.encodeQueryComponent(text)}'
+      : '$prefix/search';
   context.push(location);
 }
 

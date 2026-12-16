@@ -2,19 +2,25 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format/date_format.dart';
 import '../../core/format/price_format.dart';
+import '../../core/l10n/checkout_strings.dart';
 import '../../core/l10n/doory_strings.dart';
 import '../../core/l10n/pdp_strings.dart';
 import '../../core/l10n/shop_strings.dart';
 import '../../core/theme/doory_colors.dart';
+import '../../core/theme/doory_tokens.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/models/commerce_models.dart';
 import '../../data/models/product_engagement_models.dart';
 import '../../data/repositories/repo_result.dart';
+import '../cart/cart_controller.dart';
+import '../cart/cart_line_row.dart';
 import '../store/store_screen.dart';
 import 'pdp_mock.dart';
 import '../../core/widgets/safe_network_image.dart';
@@ -365,6 +371,364 @@ class _VariantSheetState extends State<_VariantSheet> {
   }
 }
 
+/// What the shopper picked in [showAddedToCartSheet]; null = dismissed
+/// (treated as [keepShopping]).
+enum AddedSheetChoice { cart, keepShopping }
+
+/// MD-61 (design spec `_agent-tmp/specs/md61-add-to-cart-sheet.md`): the
+/// product page's «تمت الإضافة» sheet, opened only after the server confirms
+/// the add. «الانتقال إلى السلة» returns [AddedSheetChoice.cart] (the caller
+/// opens `/cart`); «متابعة التسوق», X, swipe, scrim and back keep the shopper
+/// on the page.
+// BACKEND: AVAILABLE POST /carts/{public_id}/lines (the add) and the cart
+// summary (item count, «مجموع المنتجات») already held by `cartProvider`.
+Future<AddedSheetChoice?> showAddedToCartSheet(
+  BuildContext context, {
+  required ProductDetailModel product,
+  ProductOptionModel? option,
+  int quantity = 1,
+}) {
+  final title = ShopStrings.addedToCart(quantity);
+  HapticFeedback.lightImpact();
+  SemanticsService.sendAnnouncement(View.of(context), title, TextDirection.rtl);
+  return showModalBottomSheet<AddedSheetChoice>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    isDismissible: true,
+    enableDrag: true,
+    builder: (sheetContext) =>
+        _AddedToCartSheet(product: product, option: option, quantity: quantity),
+  );
+}
+
+class _AddedToCartSheet extends ConsumerWidget {
+  const _AddedToCartSheet({
+    required this.product,
+    required this.option,
+    required this.quantity,
+  });
+
+  final ProductDetailModel product;
+  final ProductOptionModel? option;
+  final int quantity;
+
+  static const _chipMaxWidth = 160.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = DooryTokens.of(context);
+    final summary = ref.watch(cartProvider.select((s) => s.summary));
+    // MD-62: the line just added (same product and option), live from the
+    // cart, so the stepper and the price follow quantity changes.
+    final line = ref.watch(
+      cartProvider.select((s) {
+        for (final l in s.snapshot.lines) {
+          if (l.sameItem(product.id, option?.id)) return l;
+        }
+        return null;
+      }),
+    );
+    final busy = ref.watch(
+      cartProvider.select(
+        (s) => line != null && s.busyLineIds.contains(line.id),
+      ),
+    );
+    final title = ShopStrings.addedToCart(quantity);
+    final photo = product.photoUrls.isEmpty ? null : product.photoUrls.first;
+    final unitPrice = option?.priceSyp ?? product.priceSyp;
+    // The picked option's (or product's) price × the line's live quantity.
+    final price = unitPrice == null
+        ? line?.lineTotalSyp
+        : unitPrice * (line?.quantity ?? quantity);
+    final secondary = DooryColors.textSecondary;
+    Widget placeholder() => ColoredBox(
+      color: tokens.surfaceSubtle,
+      child: const Center(
+        child: Icon(
+          Icons.image_outlined,
+          size: 28,
+          color: DooryColors.textMuted,
+        ),
+      ),
+    );
+    Widget chip(String text, Key key) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _chipMaxWidth),
+      child: DecoratedBox(
+        key: key,
+        decoration: BoxDecoration(
+          color: tokens.surfaceSubtle,
+          borderRadius: BorderRadius.circular(tokens.radiusChip),
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 8,
+            vertical: 2,
+          ),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: DooryTypography.cardMeta(context, color: secondary),
+          ),
+        ),
+      ),
+    );
+    final productLabel = [
+      ?product.storeName,
+      product.name,
+      ?option?.label,
+      if (price != null) formatSyp(price),
+    ].join('، ');
+
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: title,
+      child: SingleChildScrollView(
+        key: addedToCartSheetKey,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      size: 24,
+                      color: tokens.success,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: DooryTypography.labelStrong(context).copyWith(
+                        fontSize: 16,
+                        height: 24 / 16,
+                        fontWeight: FontWeight.w600,
+                        color: DooryColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: IconButton(
+                      key: addedToCartCloseKey,
+                      padding: EdgeInsetsDirectional.zero,
+                      tooltip: DooryStrings.close,
+                      icon: Icon(Icons.close, size: 24, color: secondary),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            MergeSemantics(
+              child: Semantics(
+                label: productLabel,
+                child: ExcludeSemantics(
+                  child: Row(
+                    key: addedToCartProductKey,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 72,
+                          height: 90,
+                          child: photo == null
+                              ? placeholder()
+                              : SafeNetworkImage(
+                                  imageUrl: photo,
+                                  fit: BoxFit.cover,
+                                  memCacheWidth: 200,
+                                  errorWidget: (context, url, error) =>
+                                      placeholder(),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (product.storeName != null)
+                              Text(
+                                product.storeName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DooryTypography.labelStrong(context),
+                              ),
+                            Text(
+                              product.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: DooryTypography.label(context),
+                            ),
+                            if (option != null) ...[
+                              const SizedBox(height: 6),
+                              chip(option!.label, addedToCartOptionKey),
+                            ],
+                            if (price != null) ...[
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  formatSyp(price),
+                                  key: addedToCartPriceKey,
+                                  style: DooryTypography.compactPrice(context)
+                                      .copyWith(color: tokens.cardPrice),
+                                ),
+                              ),
+                              if (product.priceIsEstimate)
+                                Text(
+                                  DooryStrings.estimate,
+                                  style: DooryTypography.cardMeta(
+                                    context,
+                                    color: secondary,
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // MD-62: the cart page's «+ n −» pill on the line just added;
+            // same path as the cart (setQuantity → PATCH line, 1–99).
+            if (line != null) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 84),
+                child: Row(
+                  key: addedToCartStepperRowKey,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        DooryStrings.quantity,
+                        style: DooryTypography.label(context)
+                            .copyWith(color: secondary),
+                      ),
+                    ),
+                    CartLineStepper(line: line, busy: busy),
+                  ],
+                ),
+              ),
+            ],
+            if (summary.itemCount > 0) ...[
+              const SizedBox(height: 12),
+              MergeSemantics(
+                child: Container(
+                  key: addedToCartTotalKey,
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          CartStrings.itemsTotal(summary.itemCount),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: DooryTypography.label(context)
+                              .copyWith(color: secondary),
+                        ),
+                      ),
+                      if (summary.itemsTotalSyp != null) ...[
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Text(
+                              formatSyp(summary.itemsTotalSyp!),
+                              style: DooryTypography.labelStrong(context)
+                                  .copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: DooryColors.textPrimary,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 48,
+              child: FilledButton.icon(
+                key: addedToCartGoKey,
+                style: FilledButton.styleFrom(
+                  backgroundColor: DooryColors.primary,
+                  foregroundColor: DooryColors.textOnStrong,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: () =>
+                    Navigator.of(context).pop(AddedSheetChoice.cart),
+                icon: const Icon(Icons.shopping_cart_outlined, size: 20),
+                label: const Text(PdpStrings.goToCart),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 48,
+              child: OutlinedButton(
+                key: addedToCartContinueKey,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: () =>
+                    Navigator.of(context).pop(AddedSheetChoice.keepShopping),
+                child: const Text(DooryStrings.continueShopping),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Test keys of [showAddedToCartSheet].
+const addedToCartSheetKey = ValueKey<String>('added-to-cart-sheet');
+const addedToCartCloseKey = ValueKey<String>('added-to-cart-close');
+const addedToCartProductKey = ValueKey<String>('added-to-cart-product');
+const addedToCartOptionKey = ValueKey<String>('added-to-cart-option');
+const addedToCartStepperRowKey = ValueKey<String>('added-to-cart-stepper');
+const addedToCartPriceKey = ValueKey<String>('added-to-cart-price');
+const addedToCartTotalKey = ValueKey<String>('added-to-cart-total');
+const addedToCartGoKey = ValueKey<String>('added-to-cart-go');
+const addedToCartContinueKey = ValueKey<String>('added-to-cart-continue');
+
 class PdpQuestionCard extends StatefulWidget {
   const PdpQuestionCard({
     required this.question,
@@ -449,6 +813,7 @@ class PdpSellerReply extends StatelessWidget {
     required this.text,
     this.maxLines,
     this.indent = 0,
+    this.date,
     super.key,
   });
 
@@ -456,6 +821,10 @@ class PdpSellerReply extends StatelessWidget {
   final String text;
   final int? maxLines;
   final double indent;
+
+  /// Shown at the end of the title row (left in Arabic), e.g. the review's
+  /// `seller_replied_at` (MD-65).
+  final String? date;
 
   @override
   Widget build(BuildContext context) {
@@ -470,7 +839,36 @@ class PdpSellerReply extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: DooryTypography.labelStrong(context)),
+          Row(
+            children: [
+              if (date == null)
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DooryTypography.labelStrong(context),
+                  ),
+                )
+              else ...[
+                Text(
+                  title,
+                  maxLines: 1,
+                  style: DooryTypography.labelStrong(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    date!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: DooryTypography.cardMeta(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: 4),
           Text(
             text,
@@ -927,7 +1325,6 @@ Future<void> showPdpReviewsSheet(
   required List<Review> reviews,
   required double? averageRating,
   required int reviewsCount,
-  String? sellerName,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -942,7 +1339,6 @@ Future<void> showPdpReviewsSheet(
         reviews: reviews,
         averageRating: averageRating,
         reviewsCount: reviewsCount,
-        sellerName: sellerName,
         controller: controller,
       ),
     ),
@@ -955,13 +1351,11 @@ class _ReviewsSheet extends StatefulWidget {
     required this.averageRating,
     required this.reviewsCount,
     required this.controller,
-    this.sellerName,
   });
 
   final List<Review> reviews;
   final double? averageRating;
   final int reviewsCount;
-  final String? sellerName;
   final ScrollController controller;
 
   @override
@@ -1001,7 +1395,7 @@ class _ReviewsSheetState extends State<_ReviewsSheet> {
                 style: DooryTypography.page(context),
               ),
               const SizedBox(width: 8),
-              StarsRow(rating: average.round(), size: 16),
+              StarsRow(rating: average, size: 16),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
@@ -1048,10 +1442,7 @@ class _ReviewsSheetState extends State<_ReviewsSheet> {
           for (final review in filtered)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 12),
-              child: PdpReviewCard(
-                review: review,
-                sellerName: widget.sellerName,
-              ),
+              child: PdpReviewCard(review: review),
             ),
       ],
     );
@@ -1092,24 +1483,34 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
+/// One review. In the PDP rail every card has the same [width] and [height]
+/// (MD-65, like Trendyol): the comment takes the room the other rows leave
+/// and ends with «…». The reviews sheet passes neither and shows everything.
 class PdpReviewCard extends StatelessWidget {
   const PdpReviewCard({
     required this.review,
     this.width,
-    this.sellerName,
+    this.height,
     super.key,
   });
 
+  /// The fixed size of every card in the PDP reviews rail (MD-65).
+  static const railWidth = 260.0;
+  static const railHeight = 230.0;
+
   final Review review;
   final double? width;
-
-  /// Heads the seller reply box (falls back to «ردّ البائع»).
-  final String? sellerName;
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
+    final fixed = height != null;
+    final truncate = fixed || width != null;
+    final comment = review.comment;
+    final repliedAt = review.sellerRepliedAt;
     return Container(
       width: width,
+      height: height,
       padding: const EdgeInsetsDirectional.all(12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
@@ -1135,29 +1536,82 @@ class PdpReviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Text(review.authorName, style: DooryTypography.labelStrong(context)),
-          if (review.comment != null) ...[
+          Text(
+            review.authorName,
+            maxLines: truncate ? 1 : null,
+            overflow: truncate ? TextOverflow.ellipsis : null,
+            style: DooryTypography.labelStrong(context),
+          ),
+          if (comment != null) ...[
             const SizedBox(height: 4),
-            Text(
-              review.comment!,
-              maxLines: width == null ? null : 3,
-              overflow: width == null ? null : TextOverflow.ellipsis,
-              style: DooryTypography.body(context),
-            ),
-          ],
-          // BACKEND: AVAILABLE GET /products/{id}/reviews → seller_reply
+            if (fixed)
+              Expanded(
+                child: _FittedComment(
+                  key: ValueKey('pdp-review-comment-${review.id}'),
+                  text: comment,
+                  style: DooryTypography.body(context),
+                ),
+              )
+            else
+              Text(
+                comment,
+                maxLines: truncate ? 3 : null,
+                overflow: truncate ? TextOverflow.ellipsis : null,
+                style: DooryTypography.body(context),
+              ),
+          ] else if (fixed)
+            const Spacer(),
+          // BACKEND: AVAILABLE GET /products/{id}/reviews → seller_reply and
+          // seller_replied_at; shown only when the review has a reply.
           if (review.sellerReply != null) ...[
             const SizedBox(height: 8),
             PdpSellerReply(
               key: ValueKey('pdp-review-reply-${review.id}'),
-              title: sellerName ?? PdpStrings.sellerReply,
+              title: PdpStrings.sellerReply,
+              date: repliedAt == null ? null : formatDate(repliedAt),
               text: review.sellerReply!,
-              maxLines: width == null ? null : 2,
+              maxLines: truncate ? 2 : null,
               indent: 12,
             ),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A comment in a fixed-height review card: as many whole lines as fit the
+/// room left, then «…» (MD-65).
+class _FittedComment extends StatelessWidget {
+  const _FittedComment({required this.text, required this.style, super.key});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final effective = DefaultTextStyle.of(context).style.merge(style);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: 'ا', style: effective),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final lineHeight = painter.height;
+        painter.dispose();
+        final lines = lineHeight <= 0
+            ? 1
+            : (constraints.maxHeight / lineHeight).floor();
+        if (lines < 1) return const SizedBox.shrink();
+        return Text(
+          text,
+          maxLines: lines,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      },
     );
   }
 }

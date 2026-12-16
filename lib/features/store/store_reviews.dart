@@ -156,7 +156,7 @@ class StoreRatingSummary extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              StarsRow(rating: (value ?? 0).round(), size: 16),
+              StarsRow(rating: value ?? 0, size: 16),
               Text(
                 StoreStrings.reviewsCount(count),
                 style: DooryTypography.cardMeta(context),

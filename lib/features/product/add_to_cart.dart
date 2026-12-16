@@ -24,8 +24,9 @@ ProductOptionModel? effectiveOption(
 
 /// Adds [quantity] units (default one) of [product] to the cart, exactly as
 /// the product page does: several options open the option sheet first, then
-/// a toast offers «عرض السلة». [onOptionPicked] reports the option chosen in
-/// the sheet.
+/// a toast offers «عرض السلة». With [confirmWithSheet] (the product page,
+/// MD-61) a success opens [showAddedToCartSheet] instead; a failure keeps
+/// the toast. [onOptionPicked] reports the option chosen in the sheet.
 Future<void> addProductToCart(
   BuildContext context,
   WidgetRef ref,
@@ -33,6 +34,7 @@ Future<void> addProductToCart(
   int? selectedId,
   ValueChanged<int>? onOptionPicked,
   int quantity = 1,
+  bool confirmWithSheet = false,
 }) async {
   var option = effectiveOption(product, selectedId);
   if (product.options.length > 1 && option == null) {
@@ -61,6 +63,19 @@ Future<void> addProductToCart(
   if (!context.mounted) return;
   if (failure != null) {
     showToast(context, failure);
+    return;
+  }
+  if (confirmWithSheet) {
+    final choice = await showAddedToCartSheet(
+      context,
+      product: product,
+      option: option,
+      quantity: quantity,
+    );
+    // Dismiss (null) = «متابعة التسوق»: stay on the page, no toast.
+    if (choice == AddedSheetChoice.cart && context.mounted) {
+      context.go('/cart');
+    }
     return;
   }
   showToast(

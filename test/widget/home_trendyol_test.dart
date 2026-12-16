@@ -268,16 +268,17 @@ void main() {
     expect(find.byType(CountdownPill), findsOneWidget);
   });
 
-  testWidgets('a category chip opens the Categories tab on that root', (
+  testWidgets('a category chip opens that category listing (MD-60)', (
     tester,
   ) async {
     final container = await _pumpHome(tester, _Server());
     await tester.tap(find.byType(HomeCategoryChip).first);
     await tester.pumpAndSettle();
-    final location = _location(container);
-    expect(location.path, '/categories/browse');
-    expect(location.queryParameters['root'], 'grocery');
-    expect(find.byType(CategoriesScreen), findsOneWidget);
+    // Was the Categories tab rail (`/categories/browse?root=`) before MD-60.
+    expect(_location(container).path, isNot('/categories/browse'));
+    expect(_topPage(tester).path, '/c/grocery');
+    expect(find.byType(ListingScreen), findsOneWidget);
+    expect(find.byType(CategoriesScreen), findsNothing);
   });
 
   testWidgets('a brand tile opens its own listing filtered by brand_id', (

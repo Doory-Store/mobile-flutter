@@ -9,10 +9,12 @@ import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/widgets/card_image_carousel.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/rating_stars.dart';
 import '../../data/models/catalog_models.dart';
 import '../../data/repositories/providers.dart';
 import '../../data/repositories/repo_result.dart';
 import '../product/add_to_cart.dart';
+import 'favorite_row_card.dart' show hasRating;
 import '../../core/widgets/safe_network_image.dart';
 
 TextStyle _t(
@@ -249,11 +251,18 @@ class _AlertRowCardState extends ConsumerState<AlertRowCard> {
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  _RatingRow(
-                                    value: product.averageRating,
-                                    count: product.reviewsCount,
-                                  ),
-                                  const SizedBox(height: 4),
+                                  // MD-58: no rating row when unrated (same
+                                  // rule as the Favorites card).
+                                  if (hasRating(
+                                    product.averageRating,
+                                    product.reviewsCount,
+                                  )) ...[
+                                    _RatingRow(
+                                      value: product.averageRating!,
+                                      count: product.reviewsCount,
+                                    ),
+                                    const SizedBox(height: 4),
+                                  ],
                                   if (price != null)
                                     _PriceBlock(
                                       price: price,
@@ -607,49 +616,48 @@ class _Unavailable extends StatelessWidget {
   }
 }
 
-/// «4.5 ★★★★☆ (270) 📷», as on the Favorites card. With no rating ([value]
-/// null): «0» and five empty stars, no review count.
+/// «4.5 ★★★★☆ (270) 📷», as on the Favorites card. Only built for a rated
+/// product ([hasRating], MD-58).
 class _RatingRow extends StatelessWidget {
   const _RatingRow({required this.value, required this.count});
 
-  final double? value;
+  final double value;
   final int count;
 
   @override
   Widget build(BuildContext context) {
     final muted = _t(12, FontWeight.w400, DooryColors.textSecondary);
-    final rating = value ?? 0;
+    final rating = value;
     return SizedBox(
       height: 16,
       child: Row(
         children: [
           // BACKEND: AVAILABLE `average_rating`.
           Text(
-            value == null ? '0' : value!.toStringAsFixed(1),
+            value.toStringAsFixed(1),
             key: const ValueKey('alert-row-rating'),
             style: _t(12, FontWeight.w600, DooryColors.textPrimary),
           ),
           const SizedBox(width: 4),
-          for (var i = 1; i <= 5; i++)
-            Icon(
-              rating >= i
-                  ? Icons.star
-                  : (rating >= i - 0.5 ? Icons.star_half : Icons.star_border),
-              size: 12,
-              color: DooryColors.rating,
+          // MD-65: the exact average, partially filled (no half-star rounding).
+          RatingStars(
+            rating: rating,
+            size: 12,
+            icon: Icons.star,
+            emptyIcon: Icons.star_border,
+            filledColor: DooryColors.rating,
+            emptyColor: DooryColors.rating,
+          ),
+          const SizedBox(width: 4),
+          // BACKEND: AVAILABLE `reviews_count`.
+          Flexible(
+            child: Text(
+              CardStrings.reviewCount(count),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
             ),
-          if (value != null && count > 0) ...[
-            const SizedBox(width: 4),
-            // BACKEND: AVAILABLE `reviews_count`.
-            Flexible(
-              child: Text(
-                CardStrings.reviewCount(count),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: muted,
-              ),
-            ),
-          ],
+          ),
           const SizedBox(width: 4),
           // BACKEND: MISSING photo-review flag/count per product.
           const Icon(

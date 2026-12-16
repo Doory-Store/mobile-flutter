@@ -266,11 +266,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
       SliverPadding(
         padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 16),
-        sliver: ProductGridSliver(
-          items: items,
-          showFavorites: true,
-          showAddToCart: true,
-        ),
+        sliver: ProductGridSliver(items: items, showAddToCart: true),
       ),
     ];
   }

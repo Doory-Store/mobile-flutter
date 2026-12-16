@@ -45,8 +45,10 @@ List<RouteBase> browseRoutes() {
   return [
     GoRoute(
       path: 'search',
-      builder: (context, state) =>
-          SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
+      builder: (context, state) => SearchScreen(
+        initialQuery: state.uri.queryParameters['q'] ?? '',
+        initialText: state.uri.queryParameters['text'] ?? '',
+      ),
     ),
     GoRoute(
       path: 'history',
