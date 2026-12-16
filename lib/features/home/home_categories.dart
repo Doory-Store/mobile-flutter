@@ -35,8 +35,8 @@ bool _categoriesFailed(AsyncValue<RepoResult<List<CategoryNode>>> value) {
   };
 }
 
-/// §1 Category strip: 74×64 photo chips; a tap opens the Categories tab on
-/// that root (`/categories/browse?root=`).
+/// §1 Category strip: 74×76 photo chips (MD-63, was 74×64); a tap opens that category's listing
+/// (`/c/:slug`, «الكل» picked in the «الفئات» filter) on the Home tab (MD-60).
 // BACKEND: AVAILABLE `GET /categories` (roots in API order; no
 // `show_on_home` / sort flag). Photos: AVAILABLE `image` (MD-39); none or a
 // failed load shows the letter-on-pastel disc.
@@ -45,7 +45,7 @@ class HomeCategoryStrip extends ConsumerWidget {
 
   final AsyncValue<RepoResult<List<CategoryNode>>> categories;
 
-  static const _height = 64.0;
+  static const _height = HomeCategoryChip.height;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -61,7 +61,7 @@ class HomeCategoryStrip extends ConsumerWidget {
           itemCount: 6,
           separatorBuilder: (context, index) => const SizedBox(width: 6),
           itemBuilder: (context, index) =>
-              const SkeletonBox(width: 74, height: _height),
+              const SkeletonBox(width: HomeCategoryChip.width, height: _height),
         ),
       );
     } else if (nodes.isEmpty && _categoriesFailed(categories)) {
@@ -118,6 +118,16 @@ class HomeCategoryChip extends StatefulWidget {
   final CategoryNode node;
   final int index;
 
+  /// Chip size. MD-63: 12 dp taller (64 → 76) so more of the photo shows.
+  static const width = 74.0;
+  static const height = 76.0;
+
+  /// MD-63: the name sits 2 dp from the bottom (was 4) on a 30 dp fade
+  /// (was 34), leaving the photo's top 44 dp clear inside the 1 dp border
+  /// (was 28).
+  static const labelBottomInset = 2.0;
+  static const fadeHeight = 30.0;
+
   @override
   State<HomeCategoryChip> createState() => _HomeCategoryChipState();
 }
@@ -157,10 +167,10 @@ class _HomeCategoryChipState extends State<HomeCategoryChip> {
         onTapDown: (_) => _setPressed(true),
         onTapCancel: () => _setPressed(false),
         onTapUp: (_) => _setPressed(false),
-        onTap: () => goCategoryBrowse(context, node.slug),
+        onTap: () => pushCategory(context, node.slug),
         child: Container(
-          width: 74,
-          height: 64,
+          width: HomeCategoryChip.width,
+          height: HomeCategoryChip.height,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: fill,
@@ -188,7 +198,7 @@ class _HomeCategoryChipState extends State<HomeCategoryChip> {
                 start: 0,
                 end: 0,
                 bottom: 0,
-                height: 34,
+                height: HomeCategoryChip.fadeHeight,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -205,7 +215,12 @@ class _HomeCategoryChipState extends State<HomeCategoryChip> {
               Align(
                 alignment: Alignment.bottomCenter,
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 4),
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    4,
+                    0,
+                    4,
+                    HomeCategoryChip.labelBottomInset,
+                  ),
                   child: MediaQuery.withClampedTextScaling(
                     maxScaleFactor: 1.3,
                     child: Text(

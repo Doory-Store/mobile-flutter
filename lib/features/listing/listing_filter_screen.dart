@@ -30,6 +30,9 @@ enum FilterGroup {
   color,
   discounted,
   productType,
+
+  /// MD-64: one server `filter_options` label (see `_featureLabel`).
+  feature,
 }
 
 class ListingFilterScreen extends ConsumerStatefulWidget {
@@ -46,10 +49,18 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     this.favoritesStyle = false,
     this.categoriesGroup = false,
     this.allCategories = false,
+    this.featureOptions = const [],
     super.key,
   });
 
   final ListingFilters initial;
+
+  /// MD-64: the listing's `filter_options` (feature groups) to show at once;
+  /// the live count request (`filters` always sent) refreshes them. Only
+  /// labels the server returned are shown, values multi-select.
+  // BACKEND: AVAILABLE filter_options + filters.features on GET /products
+  // and GET /search (values of one label OR, distinct labels AND; ≤ 24).
+  final List<FilterOptionGroup> featureOptions;
   final ProductSort sort;
   final List<CategoryNode> children;
   final int? rootCategoryId;
@@ -72,10 +83,10 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
   /// (stacked «من» / «إلى» fields, then the preset ranges). Categories only.
   final bool favoritesStyle;
 
-  /// MD-54/55: shows the «الفئات» group: «الكل» plus a checkbox for each
-  /// direct sub-category of the entered category ([children], live from
-  /// `GET /categories`). One tick is sent as `category`; several are not
-  /// supported by the server yet (see [SubCategoryFilterEditor]). Opt-in:
+  /// MD-54/55/57/58: shows the «الفئات» group: «الكل» plus one radio for
+  /// each descendant of the entered category ([children] and below, live
+  /// from `GET /categories`, flat by depth). The pick is sent as the single
+  /// integer `category` (see [SubCategoryFilterEditor]). Opt-in:
   /// only the category routes turn it on; brand, store, search and favorites
   /// keep their groups. It stands in for the older «الفئة» row, and the
   /// grey 120 dp block under the group rows is left out.
@@ -104,6 +115,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
     bool favoritesStyle = false,
     bool categoriesGroup = false,
     bool allCategories = false,
+    List<FilterOptionGroup> featureOptions = const [],
     bool slideFromBottom = false,
   }) {
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -120,6 +132,7 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
       favoritesStyle: favoritesStyle,
       categoriesGroup: categoriesGroup,
       allCategories: allCategories,
+      featureOptions: featureOptions,
     );
     // MD-51: Categories opens the filter screen from the bottom up and
     // closes it downward. Other callers keep the platform transition.
@@ -158,6 +171,10 @@ class ListingFilterScreen extends ConsumerStatefulWidget {
 class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
   late ListingFilters _draft = widget.initial;
   FilterGroup? _group;
+
+  /// The open feature label when [_group] is [FilterGroup.feature].
+  String? _featureLabel;
+  late List<FilterOptionGroup> _options = widget.featureOptions;
   bool _more = false;
   int? _liveTotal;
   bool _counting = false;
@@ -204,7 +221,10 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     final query = ProductsQuery(
       categoryId: _draft.categoryId ?? widget.rootCategoryId,
       store: widget.storeId?.toString(),
-      brandId: _draft.brandId,
+      brandSlugs: _draft.brandSlugs,
+      features: _draft.featurePairs,
+      // MD-64: the answer carries `filter_options` for the draft.
+      withFilterOptions: true,
       sort: widget.sort,
       minPriceSyp: _draft.minPrice,
       maxPriceSyp: _draft.maxPrice,
@@ -214,23 +234,31 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     );
     final search = widget.searchQuery?.trim().isNotEmpty ?? false;
     final int? total;
+    List<FilterOptionGroup>? options;
     if (search) {
       final result = await ref.read(searchRepositoryProvider).search(query);
-      total = switch (result) {
-        RepoOk<SearchPage>(:final data) => data.meta.total,
-        _ => null,
+      (total, options) = switch (result) {
+        RepoOk<SearchPage>(:final data) => (
+          data.meta.total,
+          data.filterOptions,
+        ),
+        _ => (null, null),
       };
     } else {
       final result = await ref.read(catalogRepositoryProvider).products(query);
-      total = switch (result) {
-        RepoOk<ProductPage>(:final data) => data.meta.total,
-        _ => null,
+      (total, options) = switch (result) {
+        RepoOk<ProductPage>(:final data) => (
+          data.meta.total,
+          data.filterOptions,
+        ),
+        _ => (null, null),
       };
     }
     if (!mounted || cancel.isCancelled) return;
     setState(() {
       _counting = false;
       _liveTotal = total;
+      if (options != null) _options = options;
     });
   }
 
@@ -253,6 +281,7 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
                 FilterGroup.category => CatalogStrings.category,
                 FilterGroup.categories => CatalogStrings.categories,
                 FilterGroup.brand => CatalogStrings.brand,
+                FilterGroup.feature => _featureLabel ?? CatalogStrings.filter,
                 _ => CatalogStrings.filter,
               },
               showClear: !onSub,
@@ -307,8 +336,8 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
           group: FilterGroup.categories,
           title: CatalogStrings.categories,
           supported: true,
-          selected: _draft.categoryIds.isNotEmpty,
-          summary: _pickedCategoriesSummary(),
+          selected: _draft.categoryId != null,
+          summary: _pickedSubCategorySummary(),
         )
       else if (!widget.categoriesGroup && widget.children.isNotEmpty)
         _GroupRowData(
@@ -331,8 +360,22 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
           group: FilterGroup.brand,
           title: CatalogStrings.brand,
           supported: true,
-          selected: _draft.brandId != null,
-          summary: _draft.brandName,
+          selected: _draft.hasBrands,
+          count: _draft.brands.length,
+          summary: _draft.brandSummary,
+        ),
+      // MD-64: one row per server feature label, in server order.
+      for (final option in _featureGroups())
+        _GroupRowData(
+          group: FilterGroup.feature,
+          title: option.label,
+          supported: true,
+          featureLabel: option.label,
+          selected: _draft.featureValues(option.label).isNotEmpty,
+          count: _draft.featureValues(option.label).length,
+          summary: _draft.featureValues(option.label).isEmpty
+              ? null
+              : _draft.featureValues(option.label).join('، '),
         ),
     ];
     const extra = <_GroupRowData>[
@@ -375,7 +418,13 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     return ListView(
       children: [
         for (final row in groups)
-          _GroupTile(row: row, onTap: () => setState(() => _group = row.group)),
+          _GroupTile(
+            row: row,
+            onTap: () => setState(() {
+              _group = row.group;
+              _featureLabel = row.featureLabel;
+            }),
+          ),
         // Once tapped, the button goes and only the extra rows stay.
         if (!widget.backendOnly && !_more)
           InkWell(
@@ -439,34 +488,74 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     }
     if (_group == FilterGroup.categories) {
       return SubCategoryFilterEditor(
-        children: widget.children,
-        selected: _draft.categoryIds,
-        onChanged: (picks) {
-          // One pick is a real `category=` filter. Several cannot be sent
-          // yet, so the page's own category stays (the editor says so).
-          // BACKEND: MISSING multi-category on GET /products (BACKEND_GAPS.md).
-          final single = picks.length == 1 ? picks.first : null;
-          _setDraft(
-            _draft.copyWith(
-              categoryIds: picks,
-              categoryId: single,
-              clearCategory: single == null,
-            ),
-          );
-        },
+        // MD-57: every descendant of the entered category, flat, by depth
+        // (all level 2, then all level 3, ...), as on the search filter.
+        children: FlatCategoryFilterEditor.byLevel(widget.children),
+        selectedId: _draft.categoryId,
+        // MD-58: one pick, sent as `category=<id>`; «الكل» (null) = the
+        // page's own category.
+        onChanged: (id) => _setDraft(
+          _draft.copyWith(categoryId: id, clearCategory: id == null),
+        ),
       );
     }
     if (_group == FilterGroup.brand) {
       return BrandFilterEditor(
-        selectedId: _draft.brandId,
-        onChanged: (brand) => _setDraft(
-          brand == null
-              ? _draft.copyWith(clearBrand: true)
-              : _draft.copyWith(brandId: brand.id, brandName: brand.name),
+        selected: _draft.brands,
+        onChanged: (brands) => _setDraft(
+          _draft.copyWith(brands: brands, clearBrand: brands.isEmpty),
+        ),
+      );
+    }
+    if (_group == FilterGroup.feature && _featureLabel != null) {
+      final label = _featureLabel!;
+      final group = _featureGroups().where((g) => g.label == label);
+      return FeatureFilterEditor(
+        label: label,
+        values: group.isEmpty ? const [] : group.first.values,
+        selected: _draft.featureValues(label),
+        totalSelected: _draft.features.length,
+        onChanged: (values) => _setDraft(
+          _draft.copyWith(
+            features: [
+              for (final feature in _draft.features)
+                if (feature.label != label) feature,
+              for (final value in values) FilterFeature(label, value),
+            ],
+          ),
         ),
       );
     }
     return const SizedBox.shrink();
+  }
+
+  /// The server's feature groups, plus any ticked value it no longer lists
+  /// (it came from an earlier answer), so a pick never vanishes. No label
+  /// or value is made up here.
+  List<FilterOptionGroup> _featureGroups() {
+    final groups = [
+      for (final option in _options)
+        FilterOptionGroup(
+          label: option.label,
+          values: [
+            ...option.values,
+            for (final value in _draft.featureValues(option.label))
+              if (!option.values.contains(value)) value,
+          ],
+        ),
+    ];
+    final labels = {for (final option in _options) option.label};
+    for (final feature in _draft.features) {
+      if (labels.add(feature.label)) {
+        groups.add(
+          FilterOptionGroup(
+            label: feature.label,
+            values: _draft.featureValues(feature.label),
+          ),
+        );
+      }
+    }
+    return groups;
   }
 
   String? _priceSummary() {
@@ -493,13 +582,14 @@ class _ListingFilterScreenState extends ConsumerState<ListingFilterScreen> {
     return nodes == null ? null : findCategoryById(nodes, id)?.name;
   }
 
-  /// The ticked sub-categories' names, in list order (null = «الكل»).
-  String? _pickedCategoriesSummary() {
-    final names = [
-      for (final child in widget.children)
-        if (_draft.categoryIds.contains(child.id)) child.name,
-    ];
-    return names.isEmpty ? null : names.join('، ');
+  /// The picked sub-category's name (null = «الكل»).
+  String? _pickedSubCategorySummary() {
+    final id = _draft.categoryId;
+    if (id == null) return null;
+    for (final child in FlatCategoryFilterEditor.byLevel(widget.children)) {
+      if (child.id == id) return child.name;
+    }
+    return null;
   }
 
   String? _categorySummary() {
@@ -519,6 +609,8 @@ class _GroupRowData {
     required this.supported,
     this.selected = false,
     this.summary,
+    this.count = 1,
+    this.featureLabel,
   });
 
   final FilterGroup group;
@@ -526,6 +618,10 @@ class _GroupRowData {
   final bool supported;
   final bool selected;
   final String? summary;
+
+  /// MD-64: how many values are ticked, shown as « (n)».
+  final int count;
+  final String? featureLabel;
 }
 
 class _GroupTile extends StatelessWidget {
@@ -563,9 +659,11 @@ class _GroupTile extends StatelessWidget {
                             children: [
                               TextSpan(text: row.title),
                               if (row.selected)
-                                const TextSpan(
-                                  text: ' (1)',
-                                  style: TextStyle(color: DooryColors.primary),
+                                TextSpan(
+                                  text: ' (${row.count < 1 ? 1 : row.count})',
+                                  style: const TextStyle(
+                                    color: DooryColors.primary,
+                                  ),
                                 ),
                             ],
                           ),
@@ -984,34 +1082,28 @@ class CategoryFilterEditor extends StatelessWidget {
   }
 }
 
-/// MD-55: the «الفئات» group. «الكل» (the category the shopper entered) and
-/// one checkbox per direct sub-category of it, several can be ticked.
+/// MD-55/57/58: the «الفئات» group. «الكل» (the category the shopper
+/// entered) and one radio per sub-category below it ([children]: every
+/// descendant, flat by depth, MD-57). Single pick (MD-58).
 ///
 /// BACKEND: AVAILABLE one sub-category → `GET /products?category=<id>`
 /// (`include_children` defaults to true, so its own children come too).
-// BACKEND: MISSING more than one category in one request. Live probe:
-// `category=15,16` returned only category 15's products, `category[]=`
-// matched id 1, `category=15&category=16` only the last, and `categories[]=`
-// `categories=` / `category_ids=` are ignored (whole catalog). Two or more
-// ticks therefore fall back to the page's own category, and the editor says
-// so; nothing is merged on the device. Needs BACKEND_GAPS.md §MD-55.
+// The server takes only one integer `category` (buyer spec 0.2.1), so the
+// group is single-select; several categories in one request stay a
+// documented gap (BACKEND_GAPS.md H1).
 class SubCategoryFilterEditor extends StatelessWidget {
   const SubCategoryFilterEditor({
     required this.children,
-    required this.selected,
     required this.onChanged,
+    this.selectedId,
     super.key,
   });
 
   final List<CategoryNode> children;
-  final Set<int> selected;
-  final ValueChanged<Set<int>> onChanged;
+  final int? selectedId;
 
-  void _toggle(int id) {
-    final next = {...selected};
-    if (!next.remove(id)) next.add(id);
-    onChanged(next);
-  }
+  /// Null = «الكل».
+  final ValueChanged<int?> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1020,37 +1112,17 @@ class SubCategoryFilterEditor extends StatelessWidget {
         _CheckRow(
           key: const ValueKey('filter-category-all'),
           title: CatalogStrings.categoriesAll,
-          checked: selected.isEmpty,
-          onTap: () => onChanged(const {}),
+          checked: selectedId == null,
+          radio: true,
+          onTap: () => onChanged(null),
         ),
         for (final child in children)
           _CheckRow(
             key: ValueKey('filter-category-${child.id}'),
             title: child.name,
-            checked: selected.contains(child.id),
-            onTap: () => _toggle(child.id),
-          ),
-        if (selected.length > 1)
-          Padding(
-            key: const ValueKey('filter-category-multi-note'),
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.info_outline,
-                  size: 18,
-                  color: DooryColors.textMuted,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    CatalogStrings.categoriesMultiNote,
-                    style: DooryTypography.label(context),
-                  ),
-                ),
-              ],
-            ),
+            checked: selectedId == child.id,
+            radio: true,
+            onTap: () => onChanged(child.id),
           ),
       ],
     );
@@ -1192,29 +1264,125 @@ class _CheckRow extends StatelessWidget {
   }
 }
 
-/// Brands for the «الماركة» filter: `GET /brands` (one page, server caps at
-/// 60). The listing itself filters with `brand_id`.
+/// Brands for the «الماركة» filter: every page of `GET /brands`.
+/// MD-64 fix: this used to read one page (`per_page=60`, the server max)
+/// and drop the rest; it now follows `meta.last_page` (capped at 20 pages).
+// BACKEND: AVAILABLE GET /brands (live 15 Dec 2026: 13 brands, 1 page).
 final filterBrandsProvider = FutureProvider.autoDispose<List<BrandTile>>((
   ref,
 ) async {
-  final result = await ref.read(catalogRepositoryProvider).brands(perPage: 60);
-  return switch (result) {
-    RepoOk<BrandPage>(:final data) => data.items,
-    _ => throw StateError('brands unavailable'),
-  };
+  final repo = ref.read(catalogRepositoryProvider);
+  final out = <BrandTile>[];
+  final seen = <int>{};
+  var page = 1;
+  var lastPage = 1;
+  do {
+    final result = await repo.brands(page: page, perPage: 60);
+    switch (result) {
+      case RepoOk<BrandPage>(:final data):
+        for (final brand in data.items) {
+          if (seen.add(brand.id)) out.add(brand);
+        }
+        lastPage = data.meta.lastPage;
+      case _ when page == 1:
+        throw StateError('brands unavailable');
+      case _:
+        // A later page failed: keep what arrived.
+        return out;
+    }
+    page++;
+  } while (page <= lastPage && page <= 20);
+  return out;
 });
 
-class BrandFilterEditor extends ConsumerWidget {
-  const BrandFilterEditor({
-    required this.onChanged,
-    this.selectedId,
+/// One checkbox row of a multi-select filter list (brands, feature values).
+/// The name wraps to as many lines as it needs (never clipped); the row is
+/// at least 56 dp. [onTap] null = disabled (the cap is reached).
+class _MultiCheckRow extends StatelessWidget {
+  const _MultiCheckRow({
+    required this.label,
+    required this.checked,
+    required this.onTap,
     super.key,
   });
 
-  final int? selectedId;
+  final String label;
+  final bool checked;
+  final VoidCallback? onTap;
 
-  /// Null = «كل الماركات».
-  final ValueChanged<BrandTile?> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 16,
+            vertical: 8,
+          ),
+          child: Row(
+            children: [
+              Checkbox(
+                value: checked,
+                onChanged: enabled ? (_) => onTap!() : null,
+                activeColor: DooryColors.primary,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  softWrap: true,
+                  style: DooryTypography.body(context).copyWith(
+                    fontSize: 14,
+                    color: enabled
+                        ? DooryColors.textPrimary
+                        : DooryColors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The note on top of a list once its server cap is reached.
+class _CapNote extends StatelessWidget {
+  const _CapNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
+      child: Text(
+        text,
+        style: DooryTypography.cardMeta(context)
+            .copyWith(fontSize: 12, color: DooryColors.textSecondary),
+      ),
+    );
+  }
+}
+
+/// MD-64: «الماركة» as checkboxes bound to `filters.brands` (slugs).
+/// «كل الماركات» clears them. At [maxFilterBrands] ticked, the unticked
+/// rows are disabled and a note says why; unticking frees a slot.
+class BrandFilterEditor extends ConsumerWidget {
+  const BrandFilterEditor({
+    required this.onChanged,
+    this.selected = const [],
+    super.key,
+  });
+
+  final List<FilterBrand> selected;
+  final ValueChanged<List<FilterBrand>> onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1227,49 +1395,101 @@ class BrandFilterEditor extends ConsumerWidget {
         onAction: () => ref.invalidate(filterBrandsProvider),
       ),
       data: (items) {
-        final rows = <(BrandTile?, String)>[
-          (null, CatalogStrings.allBrands),
-          for (final brand in items) (brand, brand.name),
-        ];
+        final full = selected.length >= maxFilterBrands;
+        final slugs = {for (final brand in selected) brand.slug};
         return ListView(
+          key: const ValueKey('filter-brand-list'),
           children: [
-            for (final row in rows)
-              InkWell(
-                onTap: () => onChanged(row.$1),
-                child: SizedBox(
-                  height: 56,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 16,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          selectedId == row.$1?.id
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: selectedId == row.$1?.id
-                              ? DooryColors.primary
-                              : DooryColors.border,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            row.$2,
-                            style: DooryTypography.body(context).copyWith(
-                              fontSize: 14,
-                              color: DooryColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+            if (full)
+              _CapNote(
+                CatalogStrings.brandLimit(maxFilterBrands),
+                key: const ValueKey('filter-brand-cap'),
               ),
+            _MultiCheckRow(
+              key: const ValueKey('filter-brand-all'),
+              label: CatalogStrings.allBrands,
+              checked: selected.isEmpty,
+              onTap: () => onChanged(const []),
+            ),
+            for (final brand in items)
+              // A brand without a slug cannot go in `filters.brands`.
+              if (brand.slug != null && brand.slug!.trim().isNotEmpty)
+                _MultiCheckRow(
+                  key: ValueKey('filter-brand-${brand.slug}'),
+                  label: brand.name,
+                  checked: slugs.contains(brand.slug),
+                  onTap: slugs.contains(brand.slug)
+                      ? () => onChanged([
+                          for (final b in selected)
+                            if (b.slug != brand.slug) b,
+                        ])
+                      : full
+                      ? null
+                      : () => onChanged([
+                          ...selected,
+                          FilterBrand(slug: brand.slug!, name: brand.name),
+                        ]),
+                ),
           ],
         );
       },
+    );
+  }
+}
+
+/// MD-64: one server feature label's values as checkboxes (values of one
+/// label match any). «الكل» clears this label. At [maxFilterFeatures] pairs
+/// ticked over all labels, the unticked values are disabled with a note.
+class FeatureFilterEditor extends StatelessWidget {
+  const FeatureFilterEditor({
+    required this.label,
+    required this.values,
+    required this.selected,
+    required this.totalSelected,
+    required this.onChanged,
+    super.key,
+  });
+
+  final String label;
+  final List<String> values;
+  final List<String> selected;
+
+  /// Pairs ticked over every label (the server cap is on the total).
+  final int totalSelected;
+  final ValueChanged<List<String>> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final full = totalSelected >= maxFilterFeatures;
+    return ListView(
+      key: ValueKey('filter-feature-list-$label'),
+      children: [
+        if (full)
+          _CapNote(
+            CatalogStrings.featureLimit(maxFilterFeatures),
+            key: const ValueKey('filter-feature-cap'),
+          ),
+        _MultiCheckRow(
+          key: const ValueKey('filter-feature-all'),
+          label: CatalogStrings.featureAll,
+          checked: selected.isEmpty,
+          onTap: () => onChanged(const []),
+        ),
+        for (final value in values)
+          _MultiCheckRow(
+            key: ValueKey('filter-feature-$label-$value'),
+            label: value,
+            checked: selected.contains(value),
+            onTap: selected.contains(value)
+                ? () => onChanged([
+                    for (final v in selected)
+                      if (v != value) v,
+                  ])
+                : full
+                ? null
+                : () => onChanged([...selected, value]),
+          ),
+      ],
     );
   }
 }

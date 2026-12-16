@@ -1,4 +1,3 @@
-import 'package:doory_mobile/core/format/price_format.dart';
 import 'package:doory_mobile/core/l10n/card_strings.dart';
 import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/theme/doory_colors.dart';
@@ -86,7 +85,6 @@ void main() {
 
     final brand = find.textContaining('دار المونة', findRichText: true);
     final rating = find.text('4.5');
-    final discount = find.text(CardStrings.netDiscountPlaceholder);
     final price = find.textContaining('54,000');
     final badge = find.text(CardStrings.discountBadge(20));
 
@@ -104,8 +102,8 @@ void main() {
     expect(rating, findsOneWidget);
     expect(find.text('(4)'), findsOneWidget);
     expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
-    expect(discount, findsOneWidget);
-    expect(find.text(CardStrings.netDiscount(20)), findsNothing);
+    // MD-59: no «خصم صافٍ» tag (not in `BuyerProductCard`).
+    expect(find.textContaining('خصم صافٍ'), findsNothing);
     expect(price, findsOneWidget);
     expect(find.textContaining('67,500'), findsOneWidget);
     expect(badge, findsOneWidget);
@@ -137,8 +135,7 @@ void main() {
     final image = tester.getBottomLeft(find.byType(AspectRatio)).dy;
     expect(image, lessThanOrEqualTo(_top(tester, brand)));
     expect(_top(tester, brand), lessThan(_top(tester, rating)));
-    expect(_top(tester, rating), lessThan(_top(tester, discount)));
-    expect(_top(tester, discount), lessThan(_top(tester, price)));
+    expect(_top(tester, rating), lessThan(_top(tester, price)));
   });
 
   testWidgets('server-missing pieces are red, live pieces are not', (
@@ -146,11 +143,7 @@ void main() {
   ) async {
     await _pump(tester, const ProductCard(product: _full, width: 180));
 
-    // BACKEND: MISSING — no per-card promo label or photo-review flag.
-    expect(
-      _textColor(tester, find.text(CardStrings.netDiscountPlaceholder)),
-      DooryColors.backendMissing,
-    );
+    // BACKEND: MISSING — no photo-review flag (camera kept, MD-59).
     final camera = tester.widget<Icon>(
       find.byIcon(Icons.photo_camera_outlined),
     );
@@ -202,8 +195,8 @@ void main() {
     expect(find.textContaining('%'), findsNothing);
     expect(find.textContaining('67,500'), findsNothing);
     expect(find.byKey(const ValueKey('card-favorites-count')), findsNothing);
-    // The red net-discount marker still shows so the gap stays visible.
-    expect(find.text(CardStrings.netDiscountPlaceholder), findsOneWidget);
+    // MD-59: the red net-discount marker is gone.
+    expect(find.textContaining('خصم صافٍ'), findsNothing);
   });
 
   testWidgets('sold-out shows its status and still has no views line', (
@@ -249,77 +242,9 @@ void main() {
     },
   );
 
-  testWidgets('favorites count is off unless the listing flag is set', (
-    tester,
-  ) async {
-    await _pump(tester, const ProductCard(product: _full, width: 180));
-    expect(find.byKey(const ValueKey('card-favorites-count')), findsNothing);
-    expect(find.textContaining('ألف'), findsNothing);
-  });
-
-  testWidgets('listing card shows a red compact sample under the title', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      const ProductCard(product: _full, width: 180, showFavorites: true),
-    );
-    final count = find.byKey(const ValueKey('card-favorites-count'));
-    expect(count, findsOneWidget);
-    expect(find.text(formatCompactCount(1247)), findsOneWidget);
-    expect(find.textContaining('ألف'), findsOneWidget);
-    expect(
-      _textColor(tester, find.text(formatCompactCount(1247))),
-      DooryColors.backendMissing,
-    );
-    expect(
-      tester
-          .widget<Text>(find.text(formatCompactCount(1247)))
-          .style
-          ?.fontWeight,
-      FontWeight.w700,
-    );
-    expect(
-      _top(tester, find.textContaining('دار المونة', findRichText: true)),
-      lessThan(_top(tester, count)),
-    );
-    expect(_top(tester, count), lessThan(_top(tester, find.text('4.5'))));
-    expect(find.byIcon(Icons.favorite), findsOneWidget);
-  });
-
-  testWidgets('zero favorites keeps the 14 dp slot empty', (tester) async {
-    await _pump(
-      tester,
-      ProductCard(
-        product: _full.copyWithFavorites(0),
-        width: 180,
-        showFavorites: true,
-      ),
-    );
-    final count = find.byKey(const ValueKey('card-favorites-count'));
-    expect(count, findsOneWidget);
-    expect(tester.getSize(count).height, 14);
-    expect(find.byIcon(Icons.favorite), findsNothing);
-    expect(find.textContaining('ألف'), findsNothing);
-    expect(find.byIcon(Icons.favorite_border), findsOneWidget);
-  });
-
-  testWidgets('a live favorites count is not red', (tester) async {
-    await _pump(
-      tester,
-      ProductCard(
-        product: _full.copyWithFavorites(12),
-        width: 180,
-        showFavorites: true,
-      ),
-    );
-    expect(find.byKey(const ValueKey('card-favorites-count')), findsOneWidget);
-    expect(find.text(formatCompactCount(12)), findsOneWidget);
-    expect(
-      _textColor(tester, find.text(formatCompactCount(12))),
-      isNot(DooryColors.backendMissing),
-    );
-  });
+  // MD-59: the sample favorites count (and its flag) left the card; the
+  // viewer_activity line that took its slot is covered in
+  // product_card_md59_test.dart.
 
   testWidgets('no discount shows the current price only', (tester) async {
     await _pump(
@@ -339,7 +264,7 @@ void main() {
     expect(find.text(CardStrings.discountBadge(20)), findsNothing);
   });
 
-  testWidgets('listing grid with favorites fits at 390 without overflow', (
+  testWidgets('listing grid with viewers fits at 390 without overflow', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844) * 3;
@@ -350,7 +275,6 @@ void main() {
       CustomScrollView(
         slivers: [
           ProductGridSliver(
-            showFavorites: true,
             items: [for (var i = 0; i < 4; i++) _full.copyWithId(700 + i)],
           ),
         ],
@@ -361,7 +285,7 @@ void main() {
     expect(
       card.height,
       closeTo(
-        ProductCardMetrics.cardHeight(card.width, 1, showFavorites: true),
+        ProductCardMetrics.cardHeight(card.width, 1, showViewers: true),
         0.5,
       ),
     );
@@ -456,7 +380,15 @@ void main() {
           }
           expect(
             cell.height,
-            closeTo(ProductCardMetrics.cardHeight(cell.width, textScale), 0.5),
+            // _full carries viewer_activity, so the grid reserves its row.
+            closeTo(
+              ProductCardMetrics.cardHeight(
+                cell.width,
+                textScale,
+                showViewers: true,
+              ),
+              0.5,
+            ),
           );
           final photo = tester.getSize(
             find
@@ -567,27 +499,6 @@ void main() {
       );
     });
   });
-
-  testWidgets('purchased-by sits directly under the title', (tester) async {
-    await _pump(
-      tester,
-      CustomScrollView(
-        slivers: [
-          ProductGridSliver(items: const [_full], showPurchasedBy: true),
-        ],
-      ),
-    );
-    final title = tester.getRect(
-      find.textContaining('زيت زيتون، 1 لتر', findRichText: true),
-    );
-    final line = tester.getRect(
-      find.byKey(const ValueKey('card-purchased-by')),
-    );
-    final rating = tester.getRect(find.text('4.5'));
-    expect(line.top, greaterThanOrEqualTo(title.bottom - 0.5));
-    expect(line.top - title.bottom, lessThan(4));
-    expect(rating.top, greaterThanOrEqualTo(line.bottom - 0.5));
-  });
 }
 
 bool _ellipsized(WidgetTester tester, Finder finder) {
@@ -623,22 +534,6 @@ extension on ProductCardModel {
     viewers: viewers,
     badgeLabels: badgeLabels,
     favoritesCount: favoritesCount,
-  );
-
-  ProductCardModel copyWithFavorites(int? count) => ProductCardModel(
-    id: id,
-    slug: slug,
-    name: name,
-    brandName: brandName,
-    brandVerified: brandVerified,
-    priceSyp: priceSyp,
-    compareAtSyp: compareAtSyp,
-    discountPercent: discountPercent,
-    averageRating: averageRating,
-    reviewsCount: reviewsCount,
-    viewers: viewers,
-    badgeLabels: badgeLabels,
-    favoritesCount: count,
   );
 
   ProductCardModel copyWithAvailable(bool value) => ProductCardModel(

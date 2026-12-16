@@ -292,11 +292,54 @@ class ProductPage {
     required this.items,
     required this.meta,
     this.sample = false,
+    this.filterOptions = const [],
   });
 
   final List<ProductCardModel> items;
   final PageInfo meta;
   final bool sample;
+
+  /// MD-64: `filter_options` (only on requests that send `filters`).
+  final List<FilterOptionGroup> filterOptions;
+}
+
+/// One server `filter_options` group (MD-64): a feature label and its
+/// values, exactly as returned (never hardcoded).
+// BACKEND: AVAILABLE `filter_options` on GET /products and GET /search
+// when `filters` is sent (`{}` included): «available feature groups before
+// feature selection and pagination».
+class FilterOptionGroup {
+  const FilterOptionGroup({required this.label, required this.values});
+
+  final String label;
+  final List<String> values;
+}
+
+/// `filter_options: [{label, values: [..]}]`; blank labels or values and
+/// repeats are dropped, a group with no value is left out.
+List<FilterOptionGroup> parseFilterOptions(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <FilterOptionGroup>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final label = item['label'];
+    if (label is! String || label.trim().isEmpty) continue;
+    final name = label.trim();
+    if (!seen.add(name)) continue;
+    final values = <String>[];
+    final rawValues = item['values'];
+    if (rawValues is List) {
+      for (final value in rawValues) {
+        final text = value is String ? value.trim() : value?.toString().trim();
+        if (text == null || text.isEmpty || values.contains(text)) continue;
+        values.add(text);
+      }
+    }
+    if (values.isEmpty) continue;
+    out.add(FilterOptionGroup(label: name, values: values));
+  }
+  return out;
 }
 
 class CategoryFacet {
@@ -315,6 +358,7 @@ class SearchPage {
     required this.degraded,
     required this.categoryFacets,
     this.sample = false,
+    this.filterOptions = const [],
   });
 
   final String query;
@@ -323,6 +367,9 @@ class SearchPage {
   final bool degraded;
   final List<CategoryFacet> categoryFacets;
   final bool sample;
+
+  /// MD-64: `filter_options` (only on requests that send `filters`).
+  final List<FilterOptionGroup> filterOptions;
 }
 
 class StoreModel {

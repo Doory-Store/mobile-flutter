@@ -11,6 +11,7 @@ import '../../core/theme/doory_colors.dart';
 import '../../core/theme/doory_tokens.dart';
 import '../../core/theme/doory_typography.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/rating_stars.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../core/widgets/verified_seller_badge.dart';
 import '../../data/account/account_scope.dart';
@@ -581,24 +582,21 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _TabsDelegate oldDelegate) => false;
 }
 
+/// Five rounded stars. An average (double) fills exactly, e.g. 4.7 → 0.7 of
+/// the fifth star (MD-65); a review's int rating draws whole stars.
 class StarsRow extends StatelessWidget {
   const StarsRow({required this.rating, this.size = 18, super.key});
 
-  final int rating;
+  final num rating;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 1; i <= 5; i++)
-          Icon(
-            Icons.star_rounded,
-            size: size,
-            color: i <= rating ? DooryColors.rating : DooryColors.border,
-          ),
-      ],
+    return RatingStars(
+      rating: rating,
+      size: size,
+      filledColor: DooryColors.rating,
+      emptyColor: DooryColors.border,
     );
   }
 }

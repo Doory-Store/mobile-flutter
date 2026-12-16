@@ -166,6 +166,7 @@ class PdpExpandable extends StatefulWidget {
     this.initiallyExpanded = false,
     this.trailing,
     this.turnArrowWhenOpen = true,
+    this.showArrow = true,
     super.key,
   });
 
@@ -179,6 +180,10 @@ class PdpExpandable extends StatefulWidget {
   /// Open rows turn the chevron to point down. Off for a row that starts
   /// open and should look like the other rows (the description).
   final bool turnArrowWhenOpen;
+
+  /// False hides the header chevron (MD-61: «وصف المنتج»); the header still
+  /// opens and closes the row.
+  final bool showArrow;
 
   @override
   State<PdpExpandable> createState() => _PdpExpandableState();
@@ -239,14 +244,16 @@ class _PdpExpandableState extends State<PdpExpandable> {
                     ],
                   ),
                   trailing: [?widget.trailing],
-                  chevron: AnimatedRotation(
-                    turns: _open ? openTurns : 0,
-                    duration: const Duration(milliseconds: 200),
-                    child: PdpRowChevron(
-                      key: const ValueKey('pdp-expand-arrow'),
-                      color: muted,
-                    ),
-                  ),
+                  chevron: widget.showArrow
+                      ? AnimatedRotation(
+                          turns: _open ? openTurns : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: PdpRowChevron(
+                            key: const ValueKey('pdp-expand-arrow'),
+                            color: muted,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ),
             ),

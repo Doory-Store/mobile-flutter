@@ -9,6 +9,7 @@ import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/widgets/card_image_carousel.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/rating_stars.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
@@ -49,8 +50,8 @@ enum FavoriteRowAction { similar, share, delete }
 
 /// A Favorites row after Trendyol's capture: a 2:3 photo with the red
 /// «منخفض من» strip, then the store/brand line, the product name under it,
-/// the rating (always: «0» and five empty stars when there is none) with the
-/// photo-review camera, and the price row; then a quantity field and
+/// the rating with the photo-review camera (MD-58: only for a rated product,
+/// nothing when unrated), and the price row; then a quantity field and
 /// «إضافة إلى السلة», and a 3-dot menu (similar, share, delete).
 // BACKEND: MISSING stock per card / min-max quantity (client cap of 10)
 // MD-47: the red samples «اشترى 20 شخصاً هذا المنتج» and «خصم صافٍ» were
@@ -250,15 +251,21 @@ class _FavoriteRowCardState extends ConsumerState<FavoriteRowCard> {
                                     ),
                                   ),
                                 ),
-                                // name → 4 dp → rating → 4 dp → price. MD-48:
-                                // the rating row always shows; with no rating
-                                // it reads «0» with five empty stars.
+                                // name → 4 dp → rating → 4 dp → price. MD-58
+                                // (reverts MD-48): no rating row when the
+                                // product is unrated, so name → 4 dp → price
+                                // with no empty gap.
                                 const SizedBox(height: 4),
-                                _RatingRow(
-                                  value: _card.averageRating,
-                                  count: _card.reviewsCount,
-                                ),
-                                const SizedBox(height: 4),
+                                if (hasRating(
+                                  _card.averageRating,
+                                  _card.reviewsCount,
+                                )) ...[
+                                  _RatingRow(
+                                    value: _card.averageRating!,
+                                    count: _card.reviewsCount,
+                                  ),
+                                  const SizedBox(height: 4),
+                                ],
                                 if (price != null)
                                   _PriceBlock(
                                     price: price,
@@ -707,48 +714,54 @@ class _Unavailable extends StatelessWidget {
   }
 }
 
-/// Home card order: «4.5 ★★★★☆ (270) 📷». With no rating ([value] null):
-/// «0» and five empty stars, no review count (MD-48).
+/// MD-58: a Favorites rating shows only with `average_rating` above 0 and
+/// `reviews_count` above 0 (no «0», no empty stars otherwise).
+// BACKEND: AVAILABLE `average_rating` (nullable) + `reviews_count` on
+// `BuyerProductCard` (GET /favorites).
+bool hasRating(double? value, int count) =>
+    value != null && value > 0 && count > 0;
+
+/// Home card order: «4.5 ★★★★☆ (270) 📷». Only built for a rated product
+/// ([hasRating]).
 class _RatingRow extends StatelessWidget {
   const _RatingRow({required this.value, required this.count});
 
-  final double? value;
+  final double value;
   final int count;
 
   @override
   Widget build(BuildContext context) {
     final muted = _t(12, FontWeight.w400, DooryColors.textSecondary);
-    final rating = value ?? 0;
+    final rating = value;
     return SizedBox(
       height: 16,
       child: Row(
         children: [
           // BACKEND: AVAILABLE `average_rating`.
           Text(
-            value == null ? '0' : value!.toStringAsFixed(1),
+            value.toStringAsFixed(1),
             style: _t(12, FontWeight.w600, DooryColors.textPrimary),
           ),
           const SizedBox(width: 4),
-          for (var i = 1; i <= 5; i++)
-            Icon(
-              rating >= i
-                  ? Icons.star
-                  : (rating >= i - 0.5 ? Icons.star_half : Icons.star_border),
-              size: 12,
-              color: DooryColors.rating,
+          // MD-65: the exact average, partially filled (no half-star rounding).
+          RatingStars(
+            rating: rating,
+            size: 12,
+            icon: Icons.star,
+            emptyIcon: Icons.star_border,
+            filledColor: DooryColors.rating,
+            emptyColor: DooryColors.rating,
+          ),
+          const SizedBox(width: 4),
+          // BACKEND: AVAILABLE `reviews_count`.
+          Flexible(
+            child: Text(
+              CardStrings.reviewCount(count),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
             ),
-          if (value != null && count > 0) ...[
-            const SizedBox(width: 4),
-            // BACKEND: AVAILABLE `reviews_count`.
-            Flexible(
-              child: Text(
-                CardStrings.reviewCount(count),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: muted,
-              ),
-            ),
-          ],
+          ),
           const SizedBox(width: 4),
           // BACKEND: MISSING photo-review flag/count per product.
           const Icon(

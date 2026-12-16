@@ -9,6 +9,7 @@ import '../../core/l10n/shop_strings.dart';
 import '../../core/routing/nav.dart';
 import '../../core/theme/doory_colors.dart';
 import '../../core/widgets/chrome.dart';
+import '../../core/widgets/rating_stars.dart';
 import '../../core/widgets/ui_kit.dart';
 import '../../data/favorites/favorites_controller.dart';
 import '../../data/models/catalog_models.dart';
@@ -400,18 +401,14 @@ class _StarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 1; i <= 5; i++)
-          Icon(
-            value >= i
-                ? Icons.star
-                : (value >= i - 0.5 ? Icons.star_half : Icons.star_border),
-            size: 12,
-            color: DooryColors.rating,
-          ),
-      ],
+    // MD-65: the exact average, partially filled (no half-star rounding).
+    return RatingStars(
+      rating: value,
+      size: 12,
+      icon: Icons.star,
+      emptyIcon: Icons.star_border,
+      filledColor: DooryColors.rating,
+      emptyColor: DooryColors.rating,
     );
   }
 }

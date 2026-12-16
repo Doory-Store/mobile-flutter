@@ -14,6 +14,7 @@ import '../theme/doory_tokens.dart';
 import '../theme/doory_typography.dart';
 import 'card_image_carousel.dart';
 import 'chrome.dart';
+import 'rating_stars.dart';
 import 'safe_network_image.dart';
 
 /// Fixed proportions of [ProductCard], measured from the Trendyol captures
@@ -40,23 +41,15 @@ abstract final class ProductCardMetrics {
           .toDouble();
 
   /// Height of the text block under the photo. Fixed paddings and gaps are
-  /// 16 (6 top + 4 bottom + three 2 gaps); the rows scale with the text:
-  /// title 2×16 + rating 14 + tag 14 + price 18 = 78.
-  /// That is 94 at 1× text scale. The categories listing adds a 14 dp
-  /// favorites row and one 2 dp gap (110 at 1×); the Favorites page's
-  /// «مقترحات لك» adds a 14 dp purchased-by row and one 2 dp gap.
-  static double textBlockHeight(
-    double textScale, {
-    bool showFavorites = false,
-    bool showPurchasedBy = false,
-  }) {
-    var gaps = 16.0;
-    var rows = 78.0;
-    if (showFavorites) {
-      gaps += 2;
-      rows += 14;
-    }
-    if (showPurchasedBy) {
+  /// 14 (6 top + 4 bottom + two 2 gaps); the rows scale with the text:
+  /// title 2×16 + rating 14 + price 18 = 64. That is 78 at 1× text scale.
+  /// MD-59: the red «خصم صافٍ» row and the «اشترى 20 شخصاً» row are gone
+  /// (not in `BuyerProductCard`). [showViewers] adds the 14 dp
+  /// `viewer_activity` row and one 2 dp gap (94 at 1×).
+  static double textBlockHeight(double textScale, {bool showViewers = false}) {
+    var gaps = 14.0;
+    var rows = 64.0;
+    if (showViewers) {
       gaps += 2;
       rows += 14;
     }
@@ -91,19 +84,18 @@ abstract final class ProductCardMetrics {
   /// [showAddToCart] adds the fixed «إضافة إلى السلة» block (32 dp button,
   /// 4 above and 6 below; it does not scale with the text) so every card in
   /// a grid row keeps the same height.
+  /// Whether a row or grid of [items] needs the `viewer_activity` slot.
+  static bool anyViewers(Iterable<ProductCardModel> items) =>
+      items.any((item) => item.viewers != null);
+
   static double cardHeight(
     double width,
     double textScale, {
-    bool showFavorites = false,
-    bool showPurchasedBy = false,
+    bool showViewers = false,
     bool showAddToCart = false,
   }) =>
       width / imageAspect +
-      textBlockHeight(
-        textScale,
-        showFavorites: showFavorites,
-        showPurchasedBy: showPurchasedBy,
-      ) +
+      textBlockHeight(textScale, showViewers: showViewers) +
       (showAddToCart ? cardAddToCartBlock : 0);
 }
 
@@ -111,18 +103,18 @@ abstract final class ProductCardMetrics {
 double _row(BuildContext context) => 14 * ProductCardMetrics.scaleOf(context);
 
 /// Trendyol-style product card. Information order follows Doory's web card:
-/// image → seller + title → (Favorites: purchased-by) → (listing: favorites
-/// count) → rating → net-discount tag → price.
+/// image (+ server badges) → seller + title → viewers (when sent) → rating →
+/// price.
 ///
-/// Pieces the server does not send yet are drawn in
-/// [DooryColors.backendMissing] so they stand out in review
-/// (see BACKEND_HOOKS.md → Product card).
+/// MD-59: only `BuyerProductCard` fields are shown (buyer spec 0.2.1); the
+/// sample favorites count, purchased-by line and «خصم صافٍ» tag were removed
+/// (BACKEND_GAPS.md §MD-59). The photo-review camera stays in
+/// [DooryColors.backendMissing] (MD-48).
 class ProductCard extends ConsumerWidget {
   const ProductCard({
     required this.product,
     this.width,
-    this.showFavorites = false,
-    this.showPurchasedBy = false,
+    this.showViewers = false,
     this.swipeImages = false,
     this.cachedGallery,
     this.showAddToCart = false,
@@ -140,11 +132,12 @@ class ProductCard extends ConsumerWidget {
   /// inside the card (dots; a tap opens the product). Off for shelves.
   final bool swipeImages;
 
-  /// Categories listing only: a favorites count under the title.
-  final bool showFavorites;
-
-  /// Favorites «مقترحات لك» only: «اشترى 20 شخصاً هذا المنتج» under the title.
-  final bool showPurchasedBy;
+  /// «X شاهدوه خلال 24 ساعة» under the title, from `viewer_activity`, in
+  /// the slot of the removed sample counters (MD-59). Grids and shelves set it
+  /// when any of their cards has viewers ([ProductCardMetrics.anyViewers]) so
+  /// the height is reserved; a card whose `viewer_activity` is null shows
+  /// nothing.
+  final bool showViewers;
 
   /// Opt-in Trendyol «إضافة إلى السلة» pill under the price (MD-23): the
   /// categories listing, search results and the cart's «مقترحات لك» only.
@@ -199,8 +192,7 @@ class ProductCard extends ConsumerWidget {
                       maxScaleFactor: ProductCardMetrics.maxTextScale,
                       child: _Details(
                         product: product,
-                        showFavorites: showFavorites,
-                        showPurchasedBy: showPurchasedBy,
+                        showViewers: showViewers,
                       ),
                     ),
                   ),
@@ -297,14 +289,27 @@ class _ImageWell extends StatelessWidget {
           end: 0,
           child: _FavoriteButton(product: product, saved: saved),
         ),
-        if (product.sample)
-          const PositionedDirectional(top: 6, start: 6, child: DemoLabel()),
-        if (product.badgeLabels.isNotEmpty)
+        // MD-59: server badges top-right (RTL start), stacked; nothing when
+        // `badges` is empty. The sample tag, when present, sits above them.
+        if (product.sample || product.badgeLabels.isNotEmpty)
           PositionedDirectional(
-            bottom: 4,
-            start: 4,
-            // BACKEND: AVAILABLE `badges[].label` (GET /products, /home latest).
-            child: _ImageBadge(label: product.badgeLabels.first),
+            top: 6,
+            start: 6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (product.sample) const DemoLabel(),
+                // BACKEND: AVAILABLE `badges[]` {code: best_price |
+                // local_product, label} (GET /products, /search, /home).
+                for (var i = 0; i < product.badgeLabels.length; i++) ...[
+                  if (i > 0 || product.sample) const SizedBox(height: 2),
+                  _ImageBadge(
+                    key: ValueKey('card-badge-$i'),
+                    label: product.badgeLabels[i],
+                  ),
+                ],
+              ],
+            ),
           ),
       ],
     );
@@ -312,45 +317,39 @@ class _ImageWell extends StatelessWidget {
 }
 
 class _Details extends StatelessWidget {
-  const _Details({
-    required this.product,
-    this.showFavorites = false,
-    this.showPurchasedBy = false,
-  });
+  const _Details({required this.product, this.showViewers = false});
 
   final ProductCardModel product;
-  final bool showFavorites;
-  final bool showPurchasedBy;
+  final bool showViewers;
 
   @override
   Widget build(BuildContext context) {
     final tokens = DooryTokens.of(context);
     final rating = product.averageRating;
+    final viewers = product.viewers;
+    // MD-58 rule on every card: a rating only above 0 with reviews.
+    final rated = rating != null && rating > 0 && product.reviewsCount > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TitleLine(product: product),
-        if (showPurchasedBy) ...[
+        // Null `viewer_activity` leaves no line and no gap; the Spacer above
+        // the price takes the room.
+        if (showViewers && viewers != null) ...[
           const SizedBox(height: 2),
-          const _PurchasedByLine(),
-        ],
-        if (showFavorites) ...[
-          const SizedBox(height: 2),
-          _FavoritesCountLine(product: product),
+          _ViewersLine(viewers: viewers),
         ],
         const SizedBox(height: 2),
         // Sold-out / unpurchasable takes the rating row so the block height
-        // stays fixed after the views line was removed.
+        // stays fixed.
         if (!product.available)
           _StatusLine(text: DooryStrings.soldOut, color: tokens.danger)
         else if (!product.canPurchase)
           _StatusLine(text: DooryStrings.cannotPurchase, color: tokens.danger)
-        else if (rating != null)
+        else if (rated)
           _RatingRow(value: rating, count: product.reviewsCount)
         else
           SizedBox(height: _row(context)),
-        const SizedBox(height: 2),
-        const _NetDiscountLine(),
         const Spacer(),
         _PriceRow(product: product),
       ],
@@ -482,136 +481,48 @@ class _Stars extends StatelessWidget {
   Widget build(BuildContext context) {
     final filled = DooryTokens.of(context).rating;
     final empty = Theme.of(context).colorScheme.outline;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < 5; i++)
-          SizedBox.square(
-            dimension: 10,
-            child: Stack(
-              children: [
-                Icon(Icons.star, size: 10, color: empty),
-                ClipRect(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    widthFactor: (value - i).clamp(0.0, 1.0),
-                    child: Icon(Icons.star, size: 10, color: filled),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+    // MD-65: the exact average, partially filled (no rounding).
+    return RatingStars(
+      rating: value,
+      size: 10,
+      icon: Icons.star,
+      filledColor: filled,
+      emptyColor: empty,
     );
   }
 }
 
-/// Heart + count, above the price. Hidden when the server sends 0.
-class _FavoritesCountLine extends StatelessWidget {
-  const _FavoritesCountLine({required this.product});
+/// MD-59: «👁 96 شاهدوه خلال 24 ساعة» from `viewer_activity` (metric
+/// `unique_viewers`), in the slot of the removed sample counters. Only built
+/// when the server sends it.
+// BACKEND: AVAILABLE `viewer_activity {metric, count, window_hours, as_of}`
+// (nullable; on live GET /products most cards send null).
+class _ViewersLine extends StatelessWidget {
+  const _ViewersLine({required this.viewers});
 
-  final ProductCardModel product;
+  final ViewerActivity viewers;
 
-  static const countKey = ValueKey<String>('card-favorites-count');
-
-  @override
-  Widget build(BuildContext context) {
-    final real = product.favoritesCount;
-    final height = _row(context);
-    // Zero hides the heart and count but keeps the 14 dp slot so every
-    // listing card stays the same height.
-    if (real == 0) {
-      return SizedBox(key: countKey, height: height);
-    }
-    // BACKEND: MISSING `favorites_count` on GET /products, /home, /search
-    // (only `is_favorited` is returned). Sample 1247 is shown in red.
-    final count = real ?? CardStrings.sampleListingFavoritesCount;
-    final color = real == null
-        ? DooryColors.backendMissing
-        : Theme.of(context).colorScheme.onSurfaceVariant;
-    return SizedBox(
-      key: countKey,
-      height: height,
-      child: Row(
-        children: [
-          Icon(Icons.favorite, size: 12, color: color),
-          const SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              formatCompactCount(count),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _meta(
-                context,
-                color: color,
-              ).copyWith(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// «اشترى 20 شخصاً هذا المنتج» — sample purchase count, in red.
-class _PurchasedByLine extends StatelessWidget {
-  const _PurchasedByLine();
-
-  static const lineKey = ValueKey<String>('card-purchased-by');
+  static const lineKey = ValueKey<String>('card-viewers');
 
   @override
   Widget build(BuildContext context) {
-    // BACKEND: MISSING per-product purchase count (`purchases_count` /
-    // `sold_count`) on GET /products, /home, /search. Sample 20, in red.
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
     return SizedBox(
       key: lineKey,
       height: _row(context),
       child: Row(
         children: [
-          const Icon(
-            Icons.shopping_bag_outlined,
-            size: 12,
-            color: DooryColors.backendMissing,
-          ),
+          Icon(Icons.visibility_outlined, size: 12, color: color),
           const SizedBox(width: 3),
           Flexible(
             child: Text(
-              CardStrings.purchasedBy(CardStrings.samplePurchasedCount),
+              CardStrings.cardViewers(
+                formatCompactCount(viewers.count),
+                viewers.windowHours,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _meta(context, color: DooryColors.backendMissing),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// «خصم صافٍ» — the web card's tag line, without a percent (the badge
-/// on the price row already shows it).
-class _NetDiscountLine extends StatelessWidget {
-  const _NetDiscountLine();
-
-  @override
-  Widget build(BuildContext context) {
-    // BACKEND: MISSING per-card promo / net-discount tag text.
-    return SizedBox(
-      height: _row(context),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.local_offer_outlined,
-            size: 12,
-            color: DooryColors.backendMissing,
-          ),
-          const SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              CardStrings.netDiscountPlaceholder,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: _meta(context, color: DooryColors.backendMissing),
+              style: _meta(context, color: color),
             ),
           ),
         ],
@@ -702,16 +613,24 @@ class _PriceRow extends StatelessWidget {
   }
 }
 
+/// One server badge over the photo: «أفضل سعر» (`best_price`) in the brand
+/// orange, anything else («منتج محلي», `local_product`) dark. The card DTO
+/// keeps only `badges[].label`, so the colour keys on the spec's label.
 class _ImageBadge extends StatelessWidget {
-  const _ImageBadge({required this.label});
+  const _ImageBadge({required this.label, super.key});
 
   final String label;
 
+  static const bestPriceLabel = 'أفضل سعر';
+
   @override
   Widget build(BuildContext context) {
+    final color = label == bestPriceLabel
+        ? DooryColors.primary
+        : DooryColors.surfaceInverse;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.92),
+        color: color,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Padding(
@@ -724,7 +643,7 @@ class _ImageBadge extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: DooryTypography.shortcut(context)
-              .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              .copyWith(color: DooryColors.textOnStrong),
         ),
       ),
     );

@@ -206,7 +206,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining(CatalogStrings.showResults));
     await tester.pumpAndSettle();
-    expect(rig.last['brand_id'], 6);
+    // MD-64: brands go in filters.brands (slugs).
+    expect(rig.last['filters'], '{"brands":["warda"]}');
 
     await tester.tap(find.text(CatalogStrings.price));
     await tester.pumpAndSettle();
@@ -223,7 +224,8 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
     expect(rig.last['min_price_syp'], 25000);
     expect(rig.last['max_price_syp'], 50000);
-    expect(rig.last['brand_id'], 6);
+    // MD-64: brands go in filters.brands (slugs).
+    expect(rig.last['filters'], '{"brands":["warda"]}');
     expect(rig.last['category'], 3);
 
     // «مسح» removes the price only; the brand stays.
@@ -235,7 +237,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(rig.last.containsKey('min_price_syp'), isFalse);
     expect(rig.last.containsKey('max_price_syp'), isFalse);
-    expect(rig.last['brand_id'], 6);
+    // MD-64: brands go in filters.brands (slugs).
+    expect(rig.last['filters'], '{"brands":["warda"]}');
   });
 
   testWidgets('MD-51 price sheet: min above max shows the range error', (

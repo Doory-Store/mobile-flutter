@@ -49,6 +49,22 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     return null;
   }
 
+  /// MD-58: the selected root's name, put in the search field.
+  String _selectedRootName() {
+    final result = ref.read(categoriesProvider).valueOrNull;
+    final nodes = switch (result) {
+      RepoOk<List<CategoryNode>>(:final data) => data,
+      RepoUnavailable<List<CategoryNode>>(:final sample) => sample,
+      _ => null,
+    };
+    if (nodes == null || nodes.isEmpty) return '';
+    final id =
+        _selectedId ??
+        _rootForSlug(nodes, widget.initialSlug)?.id ??
+        nodes.first.id;
+    return (nodes.where((n) => n.id == id).firstOrNull ?? nodes.first).name;
+  }
+
   void _select(CategoryNode node) {
     setState(() => _selectedId = node.id);
     if (_gridScroll.hasClients) _gridScroll.jumpTo(0);
@@ -75,7 +91,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           padding: const EdgeInsetsDirectional.only(end: 8),
           child: DoorySearchField(
             readOnly: true,
-            onTap: () => pushSearch(context),
+            onTap: () => pushSearch(context, '', _selectedRootName()),
           ),
         ),
       ),

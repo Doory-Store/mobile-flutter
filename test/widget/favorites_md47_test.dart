@@ -153,8 +153,8 @@ void _expectNoSamples(WidgetTester tester) {
   expect(find.byKey(const ValueKey('fav-for-you')), findsNothing);
   expect(find.byKey(const ValueKey('fav-for-you-unsupported')), findsNothing);
   expect(find.byKey(const ValueKey('fav-for-you-view-all')), findsNothing);
-  expect(find.text(CardStrings.purchasedBy(20)), findsNothing);
-  expect(find.text(CardStrings.netDiscountPlaceholder), findsNothing);
+  expect(find.text('اشترى 20 شخصاً هذا المنتج'), findsNothing);
+  expect(find.text('خصم صافٍ'), findsNothing);
   expect(find.textContaining('خصم صاف'), findsNothing);
   expect(find.textContaining('اشترى'), findsNothing);
   expect(find.byKey(const ValueKey('card-purchased-by')), findsNothing);

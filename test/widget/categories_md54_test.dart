@@ -150,7 +150,13 @@ void main() {
     ) async {
       final rig = _Rig();
       await _pumpListing(tester, rig);
-      expect(rig.last, {'page': 1, 'per_page': 24, 'category': 3});
+      // MD-64: page 1 also sends `filters={}` for `filter_options`.
+      expect(rig.last, {
+        'page': 1,
+        'per_page': 24,
+        'category': 3,
+        'filters': '{}',
+      });
 
       await _openFilter(tester);
       expect(find.text(CatalogStrings.categories), findsOneWidget);

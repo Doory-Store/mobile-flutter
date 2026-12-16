@@ -112,16 +112,16 @@ serve. Restore from tag **`with-samples`** (commit `caf9db1`; `git show with-sam
 
 | Endpoint | Params that change the result | Notes |
 | --- | --- | --- |
-| `GET /products` | `category` (id; children included unless `include_children=0`), `store` (id), `brand_id` (int; response echoes `applied_brand_id`), `sort` = `newest` \| `price_asc` \| `price_desc`, `min_price_syp`, `max_price_syp`, `page`, `per_page` (default 20, max 50) | Unknown params (`brand`, `rating`, `in_stock`, `discount`, `q`, `city_id`, `color`…) are **ignored** (same total). 422 for an unknown `sort`, a non-integer `brand_id`, or min > max. |
-| `GET /search` | `q` (required) + `sort` (same 3), `category`, `include_children`, `store`, `brand` / `brand_id`, `min_price_syp`, `max_price_syp`, `city_id`, `page`, `per_page` | Returns `facets.category\|brand\|store` `{id, count, name, slug}`. No rating, stock, discount or attribute filter. |
+| `GET /products` | `category` (id; children included unless `include_children=0`), `store` (id), `brand_id` (int; response echoes `applied_brand_id`), `sort` = `newest` \| `price_asc` \| `price_desc`, `min_price_syp`, `max_price_syp`, `filters` (MD-64: JSON ≤ 4096 bytes, `{"brands":[slug…≤20],"features":[[label,value]…≤24]}`; `{}` returns `filter_options`), `page`, `per_page` (default 20, max 50) | Unknown params (`brand`, `rating`, `in_stock`, `discount`, `q`, `city_id`, `color`…) are **ignored** (same total). 422 for an unknown `sort`, a non-integer `brand_id`, or min > max. |
+| `GET /search` | `q` (required) + `sort` (same 3), `category`, `include_children`, `store`, `brand` / `brand_id`, `min_price_syp`, `max_price_syp`, `city_id`, `filters` (MD-64, same as `/products`), `page`, `per_page` | Returns `facets.category\|brand\|store` `{id, count, name, slug}`. No rating, stock, discount or attribute filter. |
 | `GET /categories` | none | Flat `{id, name, slug, parent_id, level, breadcrumb, image}` (59 rows live). |
-| `GET /brands` | `page`, `per_page` | 11 brands `{id, slug, name, logo_url, product_count}`; no category scope. |
+| `GET /brands` | `page`, `per_page` (max 60) | 13 brands on 15 Dec 2026 (was 11) `{id, slug, name, logo_url, product_count}`; no category scope. |
 
 The Laravel copy in `/workspace/m17/be` is older than live (no `brand_id` in `LoadBuyerProducts`); live was used as the truth.
 
 ## Kept and wired (categories listing)
 
-Sort «وصل حديثاً» (`newest`), «الأعلى سعراً» (`price_desc`), «الأقل سعراً» (`price_asc`); «السعر» (`min_price_syp`, `max_price_syp`); «الفئة» (`category`); infinite scroll (`page`, `per_page=24`). **Added:** «الماركة» in the filter screen (`brand_id`, list from `GET /brands`, `BrandFilterEditor`).
+Sort «وصل حديثاً» (`newest`), «الأعلى سعراً» (`price_desc`), «الأقل سعراً» (`price_asc`); «السعر» (`min_price_syp`, `max_price_syp`); «الفئة» (`category`); infinite scroll (`page`, `per_page=24`). **Added:** «الماركة» in the filter screen (list from `GET /brands`, `BrandFilterEditor`; MD-64: multi-select in `filters.brands`, every page of `GET /brands`).
 
 ## Removed
 
@@ -139,7 +139,7 @@ Sort «وصل حديثاً» (`newest`), «الأعلى سعراً» (`price_des
 
 ### M3. Unsupported «الماركة» row (replaced by the live filter)
 - **Was:** `_GroupRowData(group: FilterGroup.brand, supported: false)`; `ListingFilters.brand` (String, never sent).
-- **Now:** `ListingFilters.brandId` / `brandName`; `brand_id` is sent. Not shown on a brand's own page (`brand:<id>` listings, which reuse `ListingScreen` and so also lost the camera and the unsupported sort rows).
+- **Now (MD-64):** `ListingFilters.brands` (slug + name, up to 20) sent as `filters.brands`; `brand_id` stays only for a brand's own page. Not shown on a brand's own page (`brand:<id>` listings, which reuse `ListingScreen` and so also lost the camera and the unsupported sort rows).
 - **Contract gap that remains:** a brand list scoped to the category (today `GET /brands` lists all 11, and a brand with no products in the category gives an empty result; the footer count shows 0). Needs `GET /brands?category={id}` or `facets.brand` on `/products`.
 
 ### M4. Camera (visual search) on the search pill of the landing, the rail page and the listing
@@ -233,14 +233,14 @@ See F4 above: back at Muaz's request, still **MISSING** on the server (needs `ph
 
 # Categories filter — MD-55
 
-MD-55 (13 Dec 2026): the «الفئات» group of the categories filter screen (`ListingFilterScreen`, `c/:slug` routes) shows «الكل» plus a checkbox for each direct sub-category of the entered category.
+MD-55 (13 Dec 2026): the «الفئات» group of the categories filter screen (`ListingFilterScreen`, `c/:slug` routes) shows «الكل» plus a checkbox for each direct sub-category of the entered category. MD-57 (14 Dec 2026): every descendant, flat by depth. MD-58 (15 Dec 2026): single-select radios (the server takes one integer `category`, buyer spec 0.2.1).
 
 ## H1. Several categories in one `GET /products` request — BACKEND: MISSING
-- **Where:** `SubCategoryFilterEditor` and `ListingFilters.categoryIds` (`listing_filter_screen.dart`, `listing_state.dart`); the request is built in `ListingController._fetch` / `ProductsQuery.toQuery`.
+- **Where:** `SubCategoryFilterEditor` (`listing_filter_screen.dart`; single pick in `ListingFilters.categoryId`, `listing_state.dart`); the request is built in `ListingController._fetch` / `ProductsQuery.toQuery`.
 - **Checked:** the buyer spec (`/products`, `/search`: `category` is `type: integer`) and the backend (`BuyerCategoryFilter::categoryIdsFromRequest` reads `$request->query('category')` as one positive int; `BuyerSearchParams` validates `category` as `integer`). Live probe with two leaf categories (15 → 27 products, 16 → 50), `include_children=0`: `category=15,16` → 27 (first id only); `category[]=15&category[]=16` → 2 (read as id 1); `category=15&category=16` → 50 (last one wins); `categories[]=…`, `categories=15,16` and `category_ids=15,16` → 524 (ignored, whole catalog).
-- **Interim behaviour:** one ticked sub-category is sent as `category=<id>` (works). Two or more ticks cannot be sent in one request, so the request falls back to the entered category and the sub-page shows «اختيار أكثر من فئة غير مدعوم من الخادم بعد، لذلك تُعرض منتجات الفئة كاملة.». Nothing is merged on the device.
+- **Interim behaviour:** since MD-58 the group is single-select (radio): the picked sub-category is sent as `category=<id>` (works), «الكل» sends the entered category. The MD-55 multi-pick fallback and its note («اختيار أكثر من فئة غير مدعوم من الخادم بعد…», `CatalogStrings.categoriesMultiNote`) were removed. Nothing is merged on the device.
 - **Contract needed:** `GET /products?category=15,16` (comma list) or `category[]=15&category[]=16`, each id validated as a positive integer (max e.g. 20), results = products in any of them (plus their descendants unless `include_children=0`); same on `GET /search`. The response meta should stay the normal page meta.
-- **Restore / wire:** make `ProductsQuery` carry a `categoryIds` list and write it in `toQuery`; in `ListingFilterScreen` stop collapsing a multi-pick to `categoryId: null` (see the `onChanged` of `SubCategoryFilterEditor`); drop the note string `CatalogStrings.categoriesMultiNote` and the `// BACKEND: MISSING` comments.
+- **Restore / wire:** make `ProductsQuery` carry a `categoryIds` list and write it in `toQuery`; give `ListingFilters` a set of ids again and turn `SubCategoryFilterEditor` back into checkboxes (`radio: false`, see the MD-55 version in commit `eee9c59`).
 
 ---
 
@@ -259,3 +259,46 @@ MD-56 (13 Dec 2026): the search results page (`SearchScreen`, opened from the to
   - `top_rated`: average rating descending, products with fewer than N reviews (e.g. 3) after rated ones, ties by `reviews_count` descending.
   - Unknown values should stay a 422; page meta unchanged.
 - **Restore / wire:** add the values to `ProductSort` → query mapping, then in `search_screen.dart` `_FilterBar` drop `rows: backendSortRows` (or pass a list with the newly supported rows), and remove the `BACKEND` note in the `_FilterBar` doc comment.
+
+---
+
+# Product cards — MD-59
+
+MD-59 (15 Dec 2026): every `ProductCard` (`lib/core/widgets/product_card.dart`: categories listing, search results, home shelves and feed, collections, similar products, store home/products, favorites-store grid, cart «مقترحات لك») shows only `BuyerProductCard` fields (buyer spec 0.2.1). Checked against the spec: `BuyerProductCard` has no favourites/likes count, no add-to-cart count, no sold/purchase count, no net-discount or promo tag, no subscriber («Plus») price, no photo-review flag. The product page is untouched. Favorites / alert / history rows were already cleaned in MD-47/MD-58. Restore source for everything below: `git show 849b958:lib/core/widgets/product_card.dart` (or `_agent-tmp/md59-before/lib_core_widgets_product_card.dart`, lines 510–622).
+
+## K1. Favourites count line («1.2 ألف» + filled heart) — removed
+- **Was:** `_FavoritesCountLine` (key `card-favorites-count`) under the title, only with `ProductCard.showFavorites` (categories listing and cart «مقترحات لك»); `favoritesCount` from the payload or the red sample `CardStrings.sampleListingFavoritesCount` (1247). The server never sends a count on cards, so it was always the sample.
+- **Now:** its slot shows `viewer_activity` (K4). `showFavorites` / `sampleListingFavoritesCount` were deleted.
+- **Contract needed:** `favorites_count` (int) on `BuyerProductCard`.
+
+## K2. «اشترى 20 شخصاً هذا المنتج» (purchased-by) and the add-to-cart counter («وضع 64 من الأشخاص هذا…») — removed
+- **Was:** `_PurchasedByLine` (key `card-purchased-by`, red, `CardStrings.purchasedBy(CardStrings.samplePurchasedCount)`) with `ProductCard.showPurchasedBy` / `ProductGridSliver.showPurchasedBy` (no caller since MD-47). The «وضع 64 من الأشخاص هذا…» cart line in Bahaa's reference image is not in the Flutter code (no string or widget for it in `lib/`); it is the same kind of sample counter and is not in the spec.
+- **Now:** gone; the `viewer_activity` line (K4) takes that place when the server sends it. `showPurchasedBy`, `samplePurchasedCount` and `CardStrings.purchasedBy` were deleted.
+- **Contract needed:** `purchases_count` / `sold_count` and/or `in_carts_count` (int, with a window) on `BuyerProductCard`. `viewer_activity.metric` is only `unique_viewers`.
+
+## K3. «خصم صافي 20%» tag and «لمشتركي Plus» — removed
+- **Was:** `_NetDiscountLine` — the red placeholder «خصم صافٍ» (`CardStrings.netDiscountPlaceholder` / `netDiscount(percent)`) on every card between the rating and the price. «لمشتركي Plus» from the reference image has no widget or string in `lib/` and no field in the spec.
+- **Now:** gone (`netDiscountPlaceholder` / `netDiscount` deleted). The real discount stays: `compare_at_syp` (struck old price) and `discount_percent` (the «-20%» chip).
+- **Contract needed:** `net_discount_percent` or `promo_label_ar`, and a subscriber price (e.g. `plus_price_syp`) on `BuyerProductCard`, if wanted.
+
+## K4. View count from `viewer_activity` — BACKEND: AVAILABLE
+- `_ViewersLine` (key `card-viewers`, eye icon): «‎{count} شاهدوه خلال {window_hours} ساعة» (`CardStrings.cardViewers`, count via `formatCompactCount`, e.g. «1.2 ألف»), directly under the title, above the rating.
+- Null `viewer_activity` → no line. Grids and shelves (`ProductGridSliver`, `ProductShelf`, home `HomeRail`, store «الأكثر مبيعاً») reserve the 14 dp row only when one of their cards has `viewer_activity` (`ProductCardMetrics.anyViewers`); otherwise cards use the short text block (78 dp at 1× instead of 94). Live `GET /products` (15 Dec 2026): 1 of 200 cards sends `viewer_activity`.
+
+## K5. Badges «أفضل سعر» / «منتج محلي» — BACKEND: AVAILABLE
+- Spec `BuyerProductBadge`: `code` ∈ `best_price`, `local_product` + `label` (live: «أفضل سعر», «منتج محلي»; 23 of 200 cards send badges).
+- Now on every card: top-right of the photo (RTL start), stacked, «أفضل سعر» orange (`DooryColors.primary`), others dark (`surfaceInverse`), white text; keys `card-badge-0`, `card-badge-1`. Before MD-59 only the first badge showed, bottom-start, on a white chip. Empty `badges` → nothing. The card DTO keeps only `badges[].label` (`badgeLabelsFromJson`), so the colour keys on the label; keeping `code` would need a DTO change + build_runner.
+
+## Kept
+Image, brand (bold) + name, verified tick, store, heart (`is_favorited`), rating + review count (hidden when 0/null, MD-58), photo-review camera (red, BACKEND: MISSING, MD-48), price, «-N%» chip, struck old price, sold-out / not purchasable status, «إضافة إلى السلة».
+
+
+## MD-64 (15 Dec 2026): multi-brand and feature filters — AVAILABLE
+
+- **Multi-brand: AVAILABLE.** `filters={"brands":[slug,…]}` on `GET /products` and `GET /search` (up to 20 active slugs; 21 → 422 `filters.brands must not have more than 20 items`; integer ids → 422; unknown slug → 0 results; malformed JSON → 422). Live GET checks: `/products` الشام 51 + نور 50 → both 101 (25/25 on the page); `/search?q=زيت` الشام 8 + نور 4 → 12; with `category=1` → 1. The app sends slugs from `GET /brands`; `brand_id` is kept only for a brand's own page.
+- **Feature filters: AVAILABLE.** `filters.features` = `[[label, value], …]` (up to 24 pairs; 25 → 422; a non-pair → 422). Live GET checks (category بقالة): الخامة=طبيعية 266, الخامة=قطن 14, both 280 (values of one label OR); طبيعية + الوزن=1 كغ 266, طبيعية + الحجم=750 مل 0 (distinct labels AND). Same on `/search?q=زيت`: 58 + 4 → 62.
+- **`filter_options`: AVAILABLE, but the data is thin.** Returned only when `filters` is sent (`{}` is enough), `[{label, values[]}]`, «before feature selection and pagination» (verified: picking a feature leaves the options as they were). It never includes brands. Live today: almost every label has one value (الخامة: طبيعية/قطن is the only multi-value group), some values are test data (`الباركود`, `الطراز` «MH-2300 Dual Orbit», `المواصفات` «لذيذ جدا»), القرطاسية والمكتب and مستلزمات الحيوانات الأليفة return none. The app shows exactly what comes back (no hardcoded label or value).
+- **App:** listing page 1 sends `filters={}` (or the picks) and keeps `filter_options`; the filter screen's live count sends the draft with `filters` and refreshes the groups. Category, search and store pages all show the feature groups (the store page still shows «الماركة» as unsupported).
+- **Still missing:** a brand list scoped to the listing (brands are not in `filter_options`; `GET /brands` is global); counts per value in `filter_options`; a stable sort or key for labels (they come back alphabetical).
+- **MD-64 item 1 (brand list):** the client read only page 1 of `GET /brands` (`per_page=60`, the server max), so brands past 60 were never listed, and each row was a fixed 56 dp so a long or enlarged name overflowed it. Now every page is read (up to 20) and rows grow with the name.
+

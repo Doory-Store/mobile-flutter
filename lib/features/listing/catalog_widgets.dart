@@ -18,16 +18,12 @@ import 'listing_state.dart';
 class ProductGridSliver extends StatelessWidget {
   const ProductGridSliver({
     required this.items,
-    this.showFavorites = false,
-    this.showPurchasedBy = false,
     this.swipeImages = false,
     this.showAddToCart = false,
     super.key,
   });
 
   final List<ProductCardModel> items;
-  final bool showFavorites;
-  final bool showPurchasedBy;
 
   /// «إضافة إلى السلة» on every card (MD-23: categories listing, search
   /// results, cart «مقترحات لك»).
@@ -41,6 +37,9 @@ class ProductGridSliver extends StatelessWidget {
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final scale = ProductCardMetrics.scaleOf(context);
+        // MD-59: the `viewer_activity` row is reserved only when a card in
+        // the grid has one; otherwise every card stays at the short height.
+        final viewers = ProductCardMetrics.anyViewers(items);
         // Two columns like Trendyol (0.471 of the width each, 8 dp gaps);
         // one column only on very narrow screens.
         final columns = constraints.crossAxisExtent < 320 ? 1 : 2;
@@ -50,8 +49,7 @@ class ProductGridSliver extends StatelessWidget {
         final extent = ProductCardMetrics.cardHeight(
           tileWidth,
           scale,
-          showFavorites: showFavorites,
-          showPurchasedBy: showPurchasedBy,
+          showViewers: viewers,
           showAddToCart: showAddToCart,
         );
         return SliverPadding(
@@ -68,8 +66,7 @@ class ProductGridSliver extends StatelessWidget {
               if (!swipeImages) {
                 return ProductCard(
                   product: item,
-                  showFavorites: showFavorites,
-                  showPurchasedBy: showPurchasedBy,
+                  showViewers: viewers,
                   showAddToCart: showAddToCart,
                 );
               }
@@ -77,8 +74,7 @@ class ProductGridSliver extends StatelessWidget {
               return Consumer(
                 builder: (context, ref, _) => ProductCard(
                   product: item,
-                  showFavorites: showFavorites,
-                  showPurchasedBy: showPurchasedBy,
+                  showViewers: viewers,
                   showAddToCart: showAddToCart,
                   swipeImages: true,
                   cachedGallery: ref.watch(cachedGalleryProvider(item.id)),

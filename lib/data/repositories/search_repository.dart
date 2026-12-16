@@ -55,6 +55,7 @@ class SearchRepository {
           ),
           degraded: dto.search?.degraded ?? false,
           categoryFacets: facets,
+          filterOptions: parseFilterOptions(raw['filter_options']),
         );
       },
     );

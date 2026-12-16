@@ -58,7 +58,8 @@ class SearchController extends FamilyNotifier<SearchState, String> {
   }
 
   /// MD-56: the filter screen's draft (price, one category, brand) in one go.
-  // BACKEND: AVAILABLE GET /search: category (one integer), brand (id),
+  // BACKEND: AVAILABLE GET /search: category (one integer), filters.brands
+  // (MD-64, up to 20 slugs) and filters.features (up to 24 pairs),
   // min_price_syp, max_price_syp, sort (newest | price_asc | price_desc).
   Future<void> applyFilters(ListingFilters filters) async {
     final min = filters.minPrice;
@@ -70,8 +71,8 @@ class SearchController extends FamilyNotifier<SearchState, String> {
       updateCategory: true,
       categoryId: filters.categoryId,
       updateBrand: true,
-      brandId: filters.brandId,
-      brandName: filters.brandName,
+      brands: filters.brands,
+      features: filters.features,
       priceRangeError: min != null && max != null && min > max,
     );
     if (state.priceRangeError) return;
@@ -97,7 +98,7 @@ class SearchController extends FamilyNotifier<SearchState, String> {
     final minPrice = state.minPrice;
     final maxPrice = state.maxPrice;
     final categoryId = state.categoryId;
-    final brandId = state.brandId;
+    final picked = state.filters;
 
     if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
       state = state.copyWith(
@@ -123,7 +124,9 @@ class SearchController extends FamilyNotifier<SearchState, String> {
           ProductsQuery(
             q: _query,
             categoryId: categoryId,
-            brandId: brandId,
+            brandSlugs: picked.brandSlugs,
+            features: picked.featurePairs,
+            withFilterOptions: reset,
             sort: sort,
             minPriceSyp: minPrice,
             maxPriceSyp: maxPrice,
@@ -155,6 +158,7 @@ class SearchController extends FamilyNotifier<SearchState, String> {
           sample: data.sample,
           failure: ListingFailure.none,
           clearMessage: true,
+          filterOptions: reset ? data.filterOptions : null,
         );
       case RepoUnavailable<SearchPage>(:final sample):
         state = state.copyWith(

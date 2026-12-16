@@ -9,6 +9,7 @@ import 'package:doory_mobile/core/l10n/doory_strings.dart';
 import 'package:doory_mobile/core/l10n/favorites_strings.dart';
 import 'package:doory_mobile/core/network/api_exception.dart';
 import 'package:doory_mobile/core/theme/doory_colors.dart';
+import 'package:doory_mobile/core/widgets/rating_stars.dart';
 import 'package:doory_mobile/data/favorites/favorites_controller.dart';
 import 'package:doory_mobile/data/models/commerce_models.dart';
 import 'package:doory_mobile/data/repositories/providers.dart';
@@ -163,21 +164,23 @@ Future<void> _clearSearch(WidgetTester tester) async {
 
 void main() {
   // ---- 1. Rating row always shows ------------------------------------
-  testWidgets('MD-48 rating: «0» and five empty stars when unrated', (
+  // MD-58 reverts this: an unrated row shows no rating at all (see
+  // favorites_md58_test.dart); the rated row is unchanged.
+  testWidgets('MD-58 rating: nothing when unrated, rated row unchanged', (
     tester,
   ) async {
     await _pump(tester, [
       _fav(1, 'منتج بلا تقييم', rating: null, reviews: 7),
       _fav(2, 'منتج مقيّم'),
     ]);
-    // Unrated row: «0», five empty stars, no review count.
+    // Unrated row: no «0», no stars, no review count.
     expect(
       find.descendant(of: _row(1), matching: find.text('0')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(of: _row(1), matching: find.byIcon(Icons.star_border)),
-      findsNWidgets(5),
+      findsNothing,
     );
     expect(
       find.descendant(of: _row(1), matching: find.byIcon(Icons.star)),
@@ -190,14 +193,25 @@ void main() {
       ),
       findsNothing,
     );
-    // Rated row unchanged: «4.0», four full stars, one empty, the count.
+    // Rated row: «4.0», four full stars, one empty (MD-65 exact fill), the
+    // count.
     expect(
       find.descendant(of: _row(2), matching: find.text('4.0')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: _row(2), matching: find.byIcon(Icons.star)),
-      findsNWidgets(4),
+      tester
+          .widgetList<Align>(
+            find.descendant(
+              of: find.descendant(
+                of: _row(2),
+                matching: find.byType(RatingStars),
+              ),
+              matching: find.byType(Align),
+            ),
+          )
+          .map((a) => a.widthFactor),
+      [1, 1, 1, 1, 0],
     );
     expect(
       find.descendant(
@@ -206,19 +220,18 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Same 4 dp rhythm in both rows: name, rating, price.
-    for (final id in [1, 2]) {
-      final title = tester.getRect(_inRow(id, 'fav-row-title'));
-      final rating = tester.getRect(
-        find.descendant(
-          of: _row(id),
-          matching: find.text(id == 1 ? '0' : '4.0'),
-        ),
-      );
-      final price = tester.getRect(_inRow(id, 'fav-row-price'));
-      expect(rating.top - title.bottom, moreOrLessEquals(4, epsilon: 2.5));
-      expect(price.top - rating.bottom, moreOrLessEquals(4, epsilon: 2.5));
-    }
+    // Rated row: name, 4 dp, rating, 4 dp, price.
+    final title = tester.getRect(_inRow(2, 'fav-row-title'));
+    final rating = tester.getRect(
+      find.descendant(of: _row(2), matching: find.text('4.0')),
+    );
+    final price = tester.getRect(_inRow(2, 'fav-row-price'));
+    expect(rating.top - title.bottom, moreOrLessEquals(4, epsilon: 2.5));
+    expect(price.top - rating.bottom, moreOrLessEquals(4, epsilon: 2.5));
+    // Unrated row: name, 4 dp, price (no gap left by the rating).
+    final title1 = tester.getRect(_inRow(1, 'fav-row-title'));
+    final price1 = tester.getRect(_inRow(1, 'fav-row-price'));
+    expect(price1.top - title1.bottom, moreOrLessEquals(4, epsilon: 2.5));
   });
 
   // ---- 2. Camera is back ----------------------------------------------
@@ -229,7 +242,9 @@ void main() {
       _fav(1, 'منتج بلا تقييم', rating: null, reviews: 0),
       _fav(2, 'منتج مقيّم'),
     ]);
-    for (final id in [1, 2]) {
+    // MD-58: the camera sits in the rating row, so an unrated row has none.
+    expect(_inRow(1, 'fav-row-photo-reviews'), findsNothing);
+    for (final id in [2]) {
       expect(_inRow(id, 'fav-row-photo-reviews'), findsOneWidget);
       final icon = tester.widget<Icon>(_inRow(id, 'fav-row-photo-reviews'));
       expect(icon.icon, Icons.photo_camera_outlined);
@@ -249,7 +264,7 @@ void main() {
     // The other two MD-47 removals stay removed.
     expect(find.byKey(const ValueKey('fav-row-purchased-by')), findsNothing);
     expect(find.byKey(const ValueKey('fav-row-net-discount')), findsNothing);
-    expect(find.text(CardStrings.netDiscountPlaceholder), findsNothing);
+    expect(find.text('خصم صافٍ'), findsNothing);
   });
 
   // ---- 3. Price presets -------------------------------------------------

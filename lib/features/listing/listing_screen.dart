@@ -195,7 +195,6 @@ class _ListingScreenState extends ConsumerState<ListingScreen> {
         ),
       ProductGridSliver(
         items: state.items,
-        showFavorites: true,
         swipeImages: true,
         showAddToCart: true,
       ),
@@ -252,7 +251,10 @@ class _PinnedHeader extends ConsumerWidget {
                     child: DoorySearchField(
                       controller: controller,
                       readOnly: true,
-                      onTap: () => pushSearch(context),
+                      // MD-58: search opens with the category's name in
+                      // the field (not searched yet).
+                      onTap: () =>
+                          pushSearch(context, '', state.categoryName ?? ''),
                     ),
                   ),
                 ),
@@ -291,6 +293,7 @@ class _PinnedHeader extends ConsumerWidget {
                 slideFromBottom: true,
                 favoritesStyle: true,
                 categoriesGroup: categoriesFilterGroup,
+                featureOptions: state.filterOptions,
               );
               await onApply(next);
             },

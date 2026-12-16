@@ -153,8 +153,11 @@ Future<void> _openGroup(WidgetTester tester) async {
 
 Finder _row(Object id) => find.byKey(ValueKey('filter-category-$id'));
 
-Finder _checked(Object id) =>
-    find.descendant(of: _row(id), matching: find.byIcon(Icons.check_box));
+// MD-58: single-select radios (were checkboxes in MD-55).
+Finder _checked(Object id) => find.descendant(
+  of: _row(id),
+  matching: find.byIcon(Icons.radio_button_checked),
+);
 
 Future<void> _applyAndShow(WidgetTester tester) async {
   await tester.tap(find.text(CatalogStrings.apply));
@@ -181,14 +184,15 @@ void main() {
       for (final name in ['حبوب', 'زيوت', _longChild]) {
         expect(find.text(name), findsOneWidget, reason: name);
       }
-      // Not the entered category itself, its grandchildren, or other roots.
-      for (final name in ['بقالة', 'برغل', 'ألبان', 'أجبان']) {
+      // Not the entered category itself or other roots.
+      // MD-57: grandchildren (برغل) are listed too (categories_md57_test).
+      for (final name in ['بقالة', 'ألبان', 'أجبان']) {
         expect(find.text(name), findsNothing, reason: name);
       }
-      // Checkboxes, «الكل» ticked by default.
-      expect(find.byIcon(Icons.radio_button_checked), findsNothing);
+      // MD-58: radios, «الكل» picked by default, no checkboxes.
+      expect(find.byIcon(Icons.check_box_outline_blank), findsNothing);
       expect(_checked('all'), findsOneWidget);
-      expect(find.byIcon(Icons.check_box), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
     });
 
     testWidgets('one tick sends that sub-category as category', (tester) async {
@@ -206,35 +210,7 @@ void main() {
       expect(rig.last['category'], 12);
     });
 
-    testWidgets('several ticks: note shown, request falls back to the page '
-        'category (BACKEND: MISSING multi-category)', (tester) async {
-      final rig = await _pumpListing(tester);
-      await _openGroup(tester);
-      await tester.tap(find.text('زيوت'));
-      await tester.pump();
-      await tester.tap(find.text('حبوب'));
-      await tester.pumpAndSettle();
-      expect(_checked(12), findsOneWidget);
-      expect(_checked(11), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('filter-category-multi-note')),
-        findsOneWidget,
-      );
-      expect(find.text(CatalogStrings.categoriesMultiNote), findsOneWidget);
-
-      await tester.tap(find.text(CatalogStrings.apply));
-      await tester.pumpAndSettle();
-      // Both names under the row; one active filter on the badge.
-      expect(find.text('حبوب، زيوت'), findsOneWidget);
-      await tester.tap(find.textContaining(CatalogStrings.showResults));
-      await tester.pumpAndSettle();
-      expect(rig.last['category'], 3);
-      // No client-side merge: one /products call per load, never an id list.
-      expect(rig.last['category'], isA<int>());
-      expect(find.text('1'), findsWidgets);
-    });
-
-    testWidgets('«الكل» clears the ticks; unticking returns to «الكل»', (
+    testWidgets('MD-58: a second pick replaces the first (single-select)', (
       tester,
     ) async {
       final rig = await _pumpListing(tester);
@@ -243,20 +219,31 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('حبوب'));
       await tester.pumpAndSettle();
+      expect(_checked(11), findsOneWidget);
+      expect(_checked(12), findsNothing);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+
+      await tester.tap(find.text(CatalogStrings.apply));
+      await tester.pumpAndSettle();
+      // The one name under the row; one active filter on the badge.
+      expect(find.text('حبوب'), findsWidgets);
+      await tester.tap(find.textContaining(CatalogStrings.showResults));
+      await tester.pumpAndSettle();
+      expect(rig.last['category'], 11);
+      expect(find.text('1'), findsWidgets);
+    });
+
+    testWidgets('«الكل» clears the pick and sends the page category', (
+      tester,
+    ) async {
+      final rig = await _pumpListing(tester);
+      await _openGroup(tester);
+      await tester.tap(find.text('زيوت'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(CatalogStrings.categoriesAll));
       await tester.pumpAndSettle();
       expect(_checked('all'), findsOneWidget);
-      expect(find.byIcon(Icons.check_box), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('filter-category-multi-note')),
-        findsNothing,
-      );
-
-      await tester.tap(find.text('زيوت'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('زيوت'));
-      await tester.pumpAndSettle();
-      expect(_checked('all'), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
       await _applyAndShow(tester);
       expect(rig.last['category'], 3);
     });
@@ -280,21 +267,14 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.tap(find.text(CatalogStrings.categories));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('زيوت'));
-          await tester.pump();
           await tester.tap(find.text(_longChild));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          for (final id in ['all', 11, 12, 13, 'multi-note']) {
-            final finder = id == 'multi-note'
-                ? find.byKey(const ValueKey('filter-category-multi-note'))
-                : _row(id);
-            final rect = tester.getRect(finder);
+          for (final id in ['all', 11, 12, 13]) {
+            final rect = tester.getRect(_row(id));
             expect(rect.left, greaterThanOrEqualTo(0), reason: '$id');
             expect(rect.right, lessThanOrEqualTo(width + 0.5), reason: '$id');
-            if (id != 'multi-note') {
-              expect(rect.height, greaterThanOrEqualTo(56), reason: '$id');
-            }
+            expect(rect.height, greaterThanOrEqualTo(56), reason: '$id');
           }
         });
       }

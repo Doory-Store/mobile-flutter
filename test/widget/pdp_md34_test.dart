@@ -143,11 +143,18 @@ void main() {
       expect(find.byKey(replied), findsOneWidget);
       expect(find.byKey(plain), findsNothing);
       expect(find.text('نأسف أن الطعم لم يناسبك.'), findsOneWidget);
-      // Headed with the store name, as the Q&A answers are.
+      // MD-65: headed «رد البائع» (not the store name) with the reply date.
       expect(
         find.descendant(
           of: find.byKey(replied),
-          matching: find.text('بقالية أبو سليم'),
+          matching: find.text(PdpStrings.sellerReply),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(replied),
+          matching: find.text('16 تشرين الثاني 2026'),
         ),
         findsOneWidget,
       );
@@ -217,32 +224,20 @@ void main() {
       );
     });
 
-    testWidgets('the description arrow turns like the specs arrow', (
+    // MD-61: the description row lost its arrow (was MD-34: turned like
+    // the specs arrow); the specs arrow still turns.
+    testWidgets('the description has no arrow; the specs arrow turns', (
       tester,
     ) async {
       await _pump(tester, _transport());
 
-      final description = _arrowOf(PdpStrings.descriptionTitle);
+      expect(_arrowOf(PdpStrings.descriptionTitle), findsNothing);
       final specs = _arrowOf(PdpStrings.featuresTitle);
-      expect(description, findsOneWidget);
       expect(specs, findsOneWidget);
-      final d = tester.widget<AnimatedRotation>(description);
-      final s = tester.widget<AnimatedRotation>(specs);
-      expect(d.duration, s.duration);
-      expect(d.curve, s.curve);
-
-      // Starts open: turned down (a quarter turn, RTL), like an open specs row.
-      expect(d.turns, -0.25);
-      expect(s.turns, 0);
-      await tester.tap(find.text(PdpStrings.descriptionTitle));
-      await tester.pumpAndSettle();
-      expect(tester.widget<AnimatedRotation>(description).turns, 0);
+      expect(tester.widget<AnimatedRotation>(specs).turns, 0);
       await tester.tap(find.text(PdpStrings.featuresTitle));
       await tester.pumpAndSettle();
       expect(tester.widget<AnimatedRotation>(specs).turns, -0.25);
-      await tester.tap(find.text(PdpStrings.descriptionTitle));
-      await tester.pumpAndSettle();
-      expect(tester.widget<AnimatedRotation>(description).turns, -0.25);
     });
   });
 }

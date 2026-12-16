@@ -357,7 +357,7 @@ class CartLineRow extends ConsumerWidget {
                     children: [
                       Expanded(child: prices),
                       const SizedBox(width: 6),
-                      _CartStepper(line: line, busy: busy),
+                      CartLineStepper(line: line, busy: busy),
                     ],
                   ),
                 ],
@@ -404,8 +404,9 @@ class _RowIcon extends StatelessWidget {
 /// Trendyol «+ 1 −» pill (MD-24): grey border, thin orange signs, the
 /// quantity in a light-orange circle. «−» stays a minus; at 1 it is greyed
 /// and does nothing (delete is the separate trash icon).
-class _CartStepper extends ConsumerWidget {
-  const _CartStepper({required this.line, required this.busy});
+/// MD-62: public so the PDP «added to cart» sheet reuses the same pill.
+class CartLineStepper extends ConsumerWidget {
+  const CartLineStepper({required this.line, required this.busy, super.key});
 
   final CartLine line;
   final bool busy;

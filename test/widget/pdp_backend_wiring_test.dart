@@ -251,12 +251,12 @@ void main() {
         tester.widget<Text>(find.byKey(const ValueKey('pdp-price'))).data,
         formatSyp(16000),
       );
-      // Attributes, reviews, questions, payment methods.
+      // Attributes, reviews, questions; MD-61 removed the payment methods.
       expect(find.text(PdpStrings.featuresTitle), findsOneWidget);
       expect(find.text('ممتاز وطازج'), findsOneWidget);
       expect(find.text('كيف يُحفظ بعد الفتح؟'), findsOneWidget);
       expect(find.text('أحمد'), findsOneWidget);
-      expect(find.text('شام كاش'), findsOneWidget);
+      expect(find.text('شام كاش'), findsNothing);
       // None of the old sample questions or payment chips.
       expect(find.text(_oldSampleQuestion), findsNothing);
       expect(find.text(_oldSamplePayment), findsNothing);

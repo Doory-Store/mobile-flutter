@@ -54,6 +54,7 @@ class _StoreProductsTabState extends ConsumerState<StoreProductsTab>
     categoryId: _feed.query.categoryId,
     minPrice: _feed.query.minPrice,
     maxPrice: _feed.query.maxPrice,
+    features: _feed.query.features,
   );
 
   /// Top-level categories: the category filter rows in the store scope.
@@ -81,6 +82,7 @@ class _StoreProductsTabState extends ConsumerState<StoreProductsTab>
         minPrice: next.minPrice,
         maxPrice: next.maxPrice,
         clearPrice: !next.hasPrice,
+        features: next.features,
       ),
     );
   }

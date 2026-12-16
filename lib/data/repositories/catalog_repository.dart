@@ -63,6 +63,7 @@ class CatalogRepository {
             fallbackPerPage: query.perPage,
             itemCount: items.length,
           ),
+          filterOptions: parseFilterOptions(raw['filter_options']),
         );
       },
     );

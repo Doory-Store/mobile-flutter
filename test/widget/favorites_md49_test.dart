@@ -296,17 +296,19 @@ void main() {
     expect(styleOf(_in(row, 'alert-row-price')), favPriceStyle);
   });
 
-  testWidgets('MD-49 unrated product: «0», empty stars, camera; unavailable', (
+  // MD-58: an unrated product shows no rating row (no «0», stars or camera).
+  testWidgets('MD-58 unrated product: no rating row; unavailable', (
     tester,
   ) async {
     await _pump(tester);
     final six = _alert(6);
-    expect(find.descendant(of: six, matching: find.text('0')), findsOneWidget);
+    expect(find.descendant(of: six, matching: find.text('0')), findsNothing);
     expect(
       find.descendant(of: six, matching: find.byIcon(Icons.star_border)),
-      findsNWidgets(5),
+      findsNothing,
     );
-    expect(_in(six, 'alert-row-photo-reviews'), findsOneWidget);
+    expect(_in(six, 'alert-row-rating'), findsNothing);
+    expect(_in(six, 'alert-row-photo-reviews'), findsNothing);
     // No brand: the store name leads.
     expect(
       find.descendant(of: six, matching: find.text('بقالية أبو سليم')),
